@@ -260,6 +260,7 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Buraco">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>window.__NOLINK = true;</script>
 </head>
 <body>
 <section id="lobby"><div class="wrap">
@@ -1668,6 +1669,7 @@ function p2pCodeBlock(){
     (navigator.share ? '<button class="btn" data-act="p2p-share">Enviar…</button>' : '') + '</div>';
 }
 function linkMenuHTML(){
+  if (window.__NOLINK) return '';
   return '<div class="label sep">Celular com celular, sem rede nenhuma (por códigos)</div><p class="rsum">Cada jogada vira um código curto que o outro celular digita. Os dois usam as mesmas regras.</p>' +
     '<button class="btn pri" data-act="link-create">Criar partida por código</button>' +
     '<div class="rowin"><input id="lcode" class="field codein" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="CÓDIGO DA PARTIDA"><button class="btn" data-act="link-join">Entrar por código</button></div>';
