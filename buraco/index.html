@@ -750,8 +750,16 @@ function newPc(){
 /* ---------- Código curto (5 caracteres) via corretor PeerJS ---------- */
 var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function shortCode(){ var a = new Uint8Array(5), o = ''; crypto.getRandomValues(a); for (var i = 0; i < 5; i++) o += ALPHA[a[i] % ALPHA.length]; return o; }
-function peerOpts(){ return window.PEER_OPTS || {}; }
+var ICE = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }
+];
+var lastConn = null;
+function peerOpts(){ var o = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } }, x = window.PEER_OPTS || {}; for (var k in x) o[k] = x[k]; return o; }
+function iceInfo(){ try { var c = lastConn && lastConn.peerConnection; return c ? ' [ICE: ' + c.iceConnectionState + ', sinalização: ' + (peer && peer.disconnected ? 'caiu' : 'ok') + ']' : ''; } catch (e) { return ''; } }
 function adapt(conn){
+  lastConn = conn;
   var d = { readyState: 'connecting', onopen: null, onclose: null, onmessage: null,
     send: function(x){ conn.send(x); }, close: function(){ try { conn.close(); } catch (e) {} } };
   conn.on('open', function(){ d.readyState = 'open'; if (d.onopen) d.onopen(); });
@@ -798,7 +806,7 @@ window.P2P = {
         var m = e && e.type === 'peer-unavailable' ? 'Código não encontrado. Confira as letras e peça ao amigo para manter a mesa aberta.' : 'Não consegui falar com o serviço de código curto. Verifique a internet.';
         if (!done) rej(new Error(m)); else { cb.status('fail'); }
       });
-      setTimeout(function(){ if (!done) rej(new Error('Não conectou. Confira o código e a internet dos dois celulares.')); }, 20000);
+      setTimeout(function(){ if (!done) rej(new Error('Não conectou' + iceInfo() + '. A rede pode estar bloqueando a ligação entre os celulares. Tente trocar de rede (um celular no 4G e outro no Wi-Fi).')); }, 35000);
     });
   },
   supported: !!window.RTCPeerConnection,
