@@ -453,13 +453,15 @@ window.addEventListener('error', function (e) {
       p: pl, round: 0, totals: [0, 0], starter: 0, n: 0 };
   }
   var TURN_MS = (root.process && root.process.env && +root.process.env.TURN_MS) || 20000;   // configurável no servidor (testes usam turnos curtos)
+  var TM_OPTS = [15000, 20000, 30000, 45000, 60000];
+  function tmOf(G) { return TM_OPTS.indexOf(G.tm) >= 0 ? G.tm : TURN_MS; }
   function deal(G) {
     var d = shuffle(deck(rulesOf(G).joker), G.seed != null ? mkRng((G.seed + (G.round + 1) * 40503 + (G.gno || 0) * 7919) >>> 0) : null);
     G.hands = []; for (var h = 0; h < NP(G); h++) G.hands.push(d.splice(0, 11));
     G.mortos = [d.splice(0, 11), d.splice(0, 11)];
     G.stock = d; G.lixo = []; G.melds = [[], []]; G.took = [false, false];
     G.round++; G.turn = G.starter; G.phase = 'draw'; G.st = 'play';
-    G.last = null; G.fresh = []; G.res = null; G.n++; G.dl = Date.now() + TURN_MS;
+    G.last = null; G.fresh = []; G.res = null; G.n++; G.dl = Date.now() + tmOf(G);
     return G;
   }
   function needClean(G) { return rulesOf(G).limpa; }
@@ -499,6 +501,8 @@ window.addEventListener('error', function (e) {
     var G = JSON.parse(JSON.stringify(G0));
     if (G.st !== 'play') throw E('A rodada não está em andamento.');
     if (G.turn !== p) throw E('Aguarde a sua vez.');
+    if (G.pz && G.pz.st === 'on') throw E('O jogo está em pausa.');
+    if (G.pz && G.pz.st === 'no') G.pz = null;
     var hand = G.hands[p], tm = TM(G, p), R = rulesOf(G), allowSet = R.trinca, m, ids = a.ids || [];
     if (new Set(ids).size !== ids.length) throw E('Seleção inválida.');
     function take(list) {
@@ -557,7 +561,35 @@ window.addEventListener('error', function (e) {
       default: throw E('Jogada desconhecida.');
     }
     G.n++;
-    G.dl = (G.st === 'play' && (G.turn !== G0.turn || G0.st !== 'play')) ? Date.now() + TURN_MS : (G.st === 'play' ? G0.dl : 0);
+    G.dl = (G.st === 'play' && (G.turn !== G0.turn || G0.st !== 'play')) ? Date.now() + tmOf(G) : (G.st === 'play' ? G0.dl : 0);
+    return G;
+  }
+  /* Pausa combinada: um pede (ask), todos os humanos precisam aceitar (ok); recusar (no) cancela; retomar (resume) ou o tempo acabar volta ao jogo. */
+  function pause(G0, p, op, mins, need) {
+    var G = JSON.parse(JSON.stringify(G0)), z = G.pz, now = Date.now();
+    if (G.st !== 'play') throw E('A pausa só vale durante uma rodada.');
+    if (op === 'ask') {
+      if (z && z.st !== 'no') throw E(z.st === 'on' ? 'O jogo já está em pausa.' : 'Já existe um pedido de pausa.');
+      mins = [1, 2, 5, 10].indexOf(mins) >= 0 ? mins : 2; need = Math.max(2, +need || 2);
+      G.pz = { st: 'ask', by: p, mins: mins, ok: [p], need: need };
+      if (G.pz.ok.length >= G.pz.need) op = 'go';
+    } else if (op === 'ok') {
+      if (!z || z.st !== 'ask') throw E('Não há pedido de pausa.');
+      if (z.ok.indexOf(p) < 0) z.ok.push(p);
+    } else if (op === 'no') {
+      if (!z || z.st !== 'ask') throw E('Não há pedido de pausa.');
+      G.pz = { st: 'no', by: p };
+    } else if (op === 'cancel') {
+      if (!z || z.st !== 'ask' || z.by !== p) throw E('Não há pedido seu para cancelar.');
+      G.pz = null;
+    } else if (op === 'resume') {
+      if (!z || z.st !== 'on') throw E('O jogo não está em pausa.');
+      G.dl = now + Math.max(z.left || 0, 5000); G.pz = null; G.n++; return G;
+    } else throw E('Pedido inválido.');
+    if (G.pz && G.pz.st === 'ask' && G.pz.ok.length >= G.pz.need) {
+      G.pz.st = 'on'; G.pz.until = now + G.pz.mins * 60000; G.pz.left = G.dl ? Math.max(0, G.dl - now) : tmOf(G); G.dl = 0;
+    }
+    G.n++;
     return G;
   }
   /* Jogada automática quando o tempo acaba: compra (se faltar) e descarta a carta menos útil. */
@@ -611,7 +643,7 @@ window.addEventListener('error', function (e) {
   function rematch(G) { G.totals = [0, 0]; G.round = 0; G.cano = [0, 0]; G.gno = (G.gno || 0) + 1; return deal(G); }
 
   root.Buraco = { rank: rank, suit: suit, pts: pts, validCard: validCard, deck: deck, analyze: analyze, bonus: bonus,
-    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, TURN_MS: TURN_MS, lixoFits: lixoFits,
+    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, pause: pause, tmOf: tmOf, TM_OPTS: TM_OPTS, TURN_MS: TURN_MS, lixoFits: lixoFits,
     canBater: canBater, mortoAvail: mortoAvail, teamOf: TM, nPlayers: NP, teamHand: teamHand, rematch: rematch, sum: sum,
     PRESETS: PRESETS, normRules: normRules, presetOf: presetOf, rules: rulesOf, lixoPlan: lixoPlan };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -678,6 +710,7 @@ function view(seat){
     if (G.turn !== seat) G.fresh = [];
   }
   G.tl = G.dl ? Math.max(0, G.dl - Date.now()) : 0; delete G.dl;
+  if (G.pz && G.pz.st === 'on') G.pz.rem = Math.max(0, G.pz.until - Date.now());
   G.p = ['0', '1'];
   return { t: 'room', code: 'LOCAL', you: seat, g: G, names: H.names.slice(), online: [true, !!H.conn] };
 }
@@ -686,6 +719,7 @@ function reply(seat, m){
   else if (ch && ch.readyState === 'open') ch.send(JSON.stringify(m));
 }
 var autoT = setInterval(function(){
+  if (H && H.G && H.G.pz && H.G.pz.st === 'on' && H.conn && Date.now() >= H.G.pz.until) { try { H.G = B.pause(H.G, 0, 'resume'); pushAll(); } catch (e) {} return; }
   if (!H || !H.G || H.G.st !== 'play' || !H.conn || !H.G.dl || Date.now() < H.G.dl) return;
   var G = H.G;
   try { H.G = B.auto(G, G.turn); if (H.G === G) G.dl = Date.now() + 5000; } catch (e) { G.dl = Date.now() + 5000; }
@@ -708,6 +742,12 @@ function hostHandle(seat, m){
       if (!G.hands) return;
       var a = cleanAct(m.a); if (!a) return reply(seat, { t: 'err', m: 'Jogada inválida.' });
       try { H.G = B.act(G, seat, a); }
+      catch (e) { if (e.rule) return reply(seat, { t: 'err', m: e.message }); throw e; }
+      pushAll(); break;
+    }
+    case 'pz': {
+      if (!G.hands) return;
+      try { H.G = B.pause(G, seat, String(m.op), +m.mins, 2); }
       catch (e) { if (e.rule) return reply(seat, { t: 'err', m: e.message }); throw e; }
       pushAll(); break;
     }
@@ -890,10 +930,10 @@ function hostShort(rules, target, nick, tries){
   });
 }
 window.P2P = {
-  hostShort: function(rules, target, nick){
+  hostShort: function(rules, target, nick, tm){
     teardown(); role = 'host';
     H = { G: B.newGame(rules, target, 'h'), names: [cleanNick(nick) || 'Anfitrião', 'Convidado'], conn: false };
-    H.G.p[1] = 'g';
+    H.G.p[1] = 'g'; if (B.TM_OPTS.indexOf(+tm) >= 0) H.G.tm = +tm;
     return hostShort(rules, target, nick, 0);
   },
   joinShort: function(code){
@@ -927,10 +967,10 @@ window.P2P = {
   },
   supported: !!window.RTCPeerConnection,
   setup: function(o){ cb = Object.assign(cb, o); },
-  host: function(rules, target, nick){
+  host: function(rules, target, nick, tm){
     teardown(); role = 'host';
     H = { G: B.newGame(rules, target, 'h'), names: [cleanNick(nick) || 'Anfitrião', 'Convidado'], conn: false };
-    H.G.p[1] = 'g';
+    H.G.p[1] = 'g'; if (B.TM_OPTS.indexOf(+tm) >= 0) H.G.tm = +tm;
     pc = newPc(); wire(pc.createDataChannel('g', { ordered: true }));
     return pc.createOffer().then(function(o){ return pc.setLocalDescription(o); }).then(function(){ return waitIce(pc); })
       .then(function(){ return pack('o', pc.localDescription.sdp); });
@@ -1234,7 +1274,7 @@ var G = null, onG = null, onS = null, LG = null;          // G = jogo exibido; o
 var local = false, localSeat = 0;
 var ws = null, connected = false, ready = false, retry = 0;
 var acct = null, left = null, free = 5;
-var sel = new Set(), pick = null, sortBy = 'suit', ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, toastT = null;
+var sel = new Set(), pick = null, sortBy = 'suit', ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 20000, pzEnd = 0, pzSeen = '', toastT = null;
 var newCards = [], newFrom = '', curCw = 48, dealNow = false, roundKey = null, animN = null, prevTop = '', celebrated = '';
 var gateMode = 'signup', gateErr = '', gateBusy = false, gateReason = '', gateVals = { name:'', email:'' };
 var lastAction = null, blockedAction = null, forceSheet = false, lastSheet = '', lastSheetOv = null, lastLobby = '';
@@ -1381,6 +1421,9 @@ function handle(m){
       if (ov === 'confirm') ov = null;
       lastAction = null; blockedAction = null; pick = null;
       deadline = (onG.st === 'play' && onG.tl > 0) ? Date.now() + onG.tl : 0;
+      if (onG.pz && onG.pz.st === 'on') pzEnd = Date.now() + (onG.pz.rem || 0);
+      var pzk = onG.pz ? onG.pz.st + (onG.pz.by == null ? '' : onG.pz.by) : '';
+      if (pzk !== pzSeen) { if (onG.pz && onG.pz.st === 'no' && onG.pz.by !== m.you) toast('O outro jogador recusou a pausa.'); pzSeen = pzk; }
       if (!local) { G = onG; syncNew(G); }
       var hand = onG.hands && onG.hands[m.you] ? onG.hands[m.you] : [];
       sel.forEach(function(id){ if (hand.indexOf(id) < 0) sel.delete(id); });
@@ -1591,6 +1634,9 @@ function setupHTML(){
   [[0,'Rodada única'],[1500,'Até 1.500'],[3000,'Até 3.000']].forEach(function(t){
     h += '<button data-target="' + t[0] + '" aria-pressed="' + (cfgTarget === t[0]) + '">' + t[1] + '</button>';
   });
+  h += '</div>';
+  h += '<div class="label">Tempo por jogada</div><div class="seg">';
+  B.TM_OPTS.forEach(function(t){ h += '<button data-time="' + t + '" aria-pressed="' + (cfgTime === t) + '">' + (t / 1000) + 's</button>'; });
   h += '</div>';
   if (acct && !P2P_MODE && wallet) {
     h += '<div class="label">Valor da mesa <small class="simtag">créditos de teste</small></div><div class="seg seg4">';
@@ -1888,7 +1934,7 @@ function statusHTML(turn){
   return (newText() || '') + 'Selecione cartas para baixar ou descarte uma para passar a vez.';
 }
 function actsHTML(turn){
-  var h = '<button class="btn sm" data-act="sort" id="btnSort">' + (sortBy === 'suit' ? 'Por valor' : 'Por naipe') + '</button>' + (link ? '<button class="btn sm" data-act="link-open">Códigos</button>' : '');
+  var h = '<button class="btn sm" data-act="sort" id="btnSort">' + (sortBy === 'suit' ? 'Por valor' : 'Por naipe') + '</button>' + (link ? '<button class="btn sm" data-act="link-open">Códigos</button>' : '') + (P2P_MODE && !local && !link && G.st === 'play' && (!G.pz || G.pz.st === 'no') ? '<button class="btn sm" data-act="pz-ask">Pausa</button>' : '');
   if (!turn) return h;
   if (pick) return h + (pick.neu ? '<button class="btn pri" data-act="pick-new" id="btnPickNew">Novo jogo</button>' : '') + '<button class="btn" data-act="pick-cancel">Cancelar</button>';
   if (G.phase === 'draw') return h + '<button class="btn pri" data-act="draw" id="btnDraw">Comprar</button><button class="btn" data-act="lixo" id="btnLixo"' + (G.lixo.length ? '' : ' disabled') + '>Pegar lixo' + (G.lixo.length ? ' (' + G.lixo.length + ')' : '') + '</button>';
@@ -1945,9 +1991,10 @@ function renderTable(){
 
 /* ---------- Relógio da vez ---------- */
 function tick(){
+  var pt = $('pzt'); if (pt) { var rs = Math.max(0, Math.ceil((pzEnd - Date.now()) / 1000)); pt.textContent = Math.floor(rs / 60) + ':' + ('0' + (rs % 60)).slice(-2); }
   var tb = $('tbar'); if (!tb) return;
   if (local || !G || G.st !== 'play' || !deadline || ov === 'pass') { tb.hidden = true; return; }
-  var total = (B.TURN_MS || 20000), rem = Math.max(0, deadline - Date.now()), mine = G.turn === seat();
+  var total = B.tmOf(G), rem = Math.max(0, deadline - Date.now()), mine = G.turn === seat();
   tb.hidden = false; tb.classList.toggle('warn', rem <= 5000); tb.classList.toggle('mine', mine);
   $('tfill').style.width = Math.min(100, rem / total * 100) + '%';
   $('tsec').textContent = (mine ? 'Sua vez ' : pname(G.turn).slice(0, 8) + ' ') + Math.ceil(rem / 1000) + 's';
@@ -2093,6 +2140,9 @@ function renderSheet(inTable){
   else if (ov === 'notifs') sheet = notifsHTML();
   else if (ov === 'confirm' && confirmData) sheet = confirmHTML();
   else if (ov === 'exit') sheet = '<h2>Encerrar a mesa?</h2><p>' + (local ? (bot ? 'A partida contra o robô termina.' : 'O treino termina.') : 'A partida termina para os dois jogadores.') + '</p><div class="acts"><button class="btn" data-act="closeov">Continuar jogando</button><button class="btn pri" data-act="close">Encerrar</button></div>';
+  else if (inTable && ov === 'pzask') sheet = '<h2>Pedir pausa</h2><p>O outro jogador precisa aceitar. Escolha por quanto tempo.</p><div class="acts">' + [1,2,5,10].map(function(m){ return '<button class="btn pri" data-pzmin="' + m + '">' + m + ' min</button>'; }).join('') + '</div><div class="acts"><button class="btn" data-act="closeov">Voltar</button></div>';
+  else if (inTable && P2P_MODE && !local && G.pz && G.pz.st === 'ask') sheet = G.pz.by === seat() ? '<h2>Pausa pedida</h2><p>Aguardando o outro jogador aceitar (' + G.pz.mins + ' min).</p><div class="acts"><button class="btn" data-act="pz-cancel">Cancelar pedido</button></div>' : '<h2>' + esc(pname(G.pz.by)) + ' pediu pausa</h2><p>Pausa de ' + G.pz.mins + ' min. O relógio da jogada para enquanto durar.</p><div class="acts"><button class="btn" data-act="pz-no">Recusar</button><button class="btn pri" data-act="pz-ok">Aceitar</button></div>';
+  else if (inTable && P2P_MODE && !local && G.pz && G.pz.st === 'on') sheet = '<h2>Jogo em pausa</h2><p class="bigcode sm" id="pzt">0:00</p><p>Volta sozinho quando o tempo acabar, ou toque em Retomar.</p><div class="acts"><button class="btn pri" data-act="pz-resume">Retomar</button></div>';
   else if (inTable && link && ov === 'linkstart') sheet = linkStartHTML();
   else if (inTable && link && ov === 'linkio') sheet = linkHTML();
   else if (inTable && (G.st === 'end' || G.st === 'over')) sheet = resultHTML();
@@ -2158,6 +2208,8 @@ document.addEventListener('click', function(ev){
   if ((el = t.closest('[data-excl]'))) { exclArm = false; send({ t:'exclude', days:+el.dataset.excl }); return; }
   if ((el = t.closest('[data-botlevel]'))) { botLevel = el.dataset.botlevel; sset('buraco-bot', botLevel); render(); return; }
   if ((el = t.closest('[data-target]'))) { cfgTarget = +el.dataset.target; render(); return; }
+  if ((el = t.closest('[data-time]'))) { cfgTime = +el.dataset.time; render(); return; }
+  if ((el = t.closest('[data-pzmin]'))) { ov = null; send({ t:'pz', op:'ask', mins:+el.dataset.pzmin }); render(); return; }
   if ((el = t.closest('#hand .c'))) {
     if (!G || G.st !== 'play') return;
     var id = el.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id);
@@ -2171,10 +2223,10 @@ document.addEventListener('click', function(ev){
   switch (el.dataset.act) {
     case 'p2p-host':
       p2p.busy = true; p2p.err = ''; render();
-      window.P2P.host(cfgRules, cfgTarget, nick).then(function(code){ p2p = { step:'host', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
+      window.P2P.host(cfgRules, cfgTarget, nick, cfgTime).then(function(code){ p2p = { step:'host', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
     case 'p2p-short-host':
       p2p.busy = true; p2p.err = ''; render();
-      window.P2P.hostShort(cfgRules, cfgTarget, nick).then(function(code){ p2p = { step:'short', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
+      window.P2P.hostShort(cfgRules, cfgTarget, nick, cfgTime).then(function(code){ p2p = { step:'short', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
     case 'p2p-short-join':
       if ((p2p.scode || '').length < 5) { toast('Digite o código de 5 caracteres.'); break; }
       p2p.busy = true; p2p.err = ''; render();
@@ -2191,7 +2243,7 @@ document.addEventListener('click', function(ev){
     case 'p2p-cancel': window.P2P.reset(); p2p = { step:'menu', code:'', paste:'', err:'', busy:false }; render(); break;
     case 'p2p-copy': copyText(p2p.code); break;
     case 'p2p-share': navigator.share({ text:'Código para a minha mesa de Buraco:\n' + p2p.code }).catch(function(){}); break;
-    case 'create': sendBlockable({ t:'create', rules:cfgRules, target:cfgTarget, stake:(acct && !P2P_MODE) ? cfgStake : 0, players:P2P_MODE ? 2 : cfgPlayers, vis:P2P_MODE ? 'priv' : cfgVis }); break;
+    case 'create': sendBlockable({ t:'create', tm:cfgTime, rules:cfgRules, target:cfgTarget, stake:(acct && !P2P_MODE) ? cfgStake : 0, players:P2P_MODE ? 2 : cfgPlayers, vis:P2P_MODE ? 'priv' : cfgVis }); break;
     case 'tback': tDet = null; send({ t:'tourneys' }); render(); break;
     case 'tjoin': send({ t:'tjoin', id:tDet.id }); break;
     case 'tjoin-code': var pcv = ($('tpc') && $('tpc').value || '').trim(); if (pcv.length < 4) toast('Digite o código da dupla.'); else send({ t:'tjoin', id:tDet.id, code:pcv }); break;
@@ -2204,7 +2256,7 @@ document.addEventListener('click', function(ev){
     case 'copy': copyLink(); break;
     case 'copy-code': copyText(onS ? onS.code : ''); break;
     case 'share-code': navigator.share({ title:'Buraco', text:'Jogue Buraco comigo! Código da mesa: ' + onS.code + '\n' + location.origin + '/?mesa=' + onS.code }).catch(function(){}); break;
-    case 'friend-create': sendBlockable({ t:'create', rules:cfgRules, target:cfgTarget, stake:0, players:2, vis:'priv' }); break;
+    case 'friend-create': sendBlockable({ t:'create', tm:cfgTime, rules:cfgRules, target:cfgTarget, stake:0, players:2, vis:'priv' }); break;
     case 'friend-join': if (joinCode.length >= 4) sendBlockable({ t:'join', code:joinCode }); else toast('Digite o código da mesa.'); break;
     case 'copy-partner': copyText(location.origin + '/?mesa=' + (onS ? onS.code : '') + '&seat=2'); break;
     case 'join-code': if (joinCode.length >= 4) sendBlockable({ t:'join', code:joinCode }); else toast('Digite o código da mesa.'); break;
@@ -2240,6 +2292,11 @@ document.addEventListener('click', function(ev){
     case 'link-copygame': copyText(lkGameCode(link.seed, B.rules(G), G.target || 0)); break;
     case 'rules': ov = 'rules'; render(); break;
     case 'exit': ov = 'exit'; render(); break;
+    case 'pz-ask': ov = 'pzask'; render(); break;
+    case 'pz-ok': send({ t:'pz', op:'ok' }); break;
+    case 'pz-no': send({ t:'pz', op:'no' }); break;
+    case 'pz-cancel': send({ t:'pz', op:'cancel' }); break;
+    case 'pz-resume': send({ t:'pz', op:'resume' }); break;
     case 'closeov': ov = null; gateBusy = false; render(); break;
     case 'show': if (link) break; localSeat = G.turn; ov = null; syncNew(G); render(); break;
     case 'sort': sortBy = sortBy === 'suit' ? 'rank' : 'suit'; render(); break;
