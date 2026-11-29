@@ -758,7 +758,7 @@ function relayUrl(id, token){
 }
 function rid(n){ var a = new Uint8Array(n), o = ''; crypto.getRandomValues(a); for (var i = 0; i < n; i++) o += ALPHA[a[i] % ALPHA.length]; return o; }
 /* Abre a sessão no corretor. h: {onopen, onmsg(m), onclose, onexpire}. Reconecta sozinho. */
-function relay(id, h){
+function relayPJ(id, h){
   var token = rid(12), ws = null, hb = null, closed = false, opened = false, rt = null;
   function connect(){
     var w; try { w = new WebSocket(relayUrl(id, token)); } catch (e) { return h.onfail && h.onfail(); }
@@ -784,6 +784,78 @@ function relay(id, h){
     send: function(dst, payload){ if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'OFFER', dst: dst, payload: payload })); return true; } return false; },
     live: function(){ return !!ws && ws.readyState === 1; },
     close: function(){ closed = true; clearInterval(hb); clearTimeout(rt); try { ws && ws.close(); } catch (e) {} }
+  };
+}
+/* Transporte MQTT sobre WebSocket (corretores públicos de teste). Mensagens binárias mínimas, sem biblioteca. */
+var MQ_URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/'];
+var MQ_PFX = 'buraco-aviao-k7/';
+function relayMQ(url, id, h){
+  var ws = null, opened = false, closed = false, hb = null, rt = null, buf = new Uint8Array(0), enc = new TextEncoder(), dec = new TextDecoder();
+  function vlen(n){ var o = []; do { var b = n % 128; n = Math.floor(n / 128); if (n > 0) b |= 128; o.push(b); } while (n > 0); return o; }
+  function cat(a){ var n = 0, i; for (i = 0; i < a.length; i++) n += a[i].length; var o = new Uint8Array(n), p = 0; for (i = 0; i < a.length; i++) { o.set(a[i], p); p += a[i].length; } return o; }
+  function str(x){ var b = enc.encode(x); return cat([new Uint8Array([b.length >> 8, b.length & 255]), b]); }
+  function pkt(first, body){ return cat([new Uint8Array([first].concat(vlen(body.length))), body]); }
+  function connect(){
+    var w; try { w = new WebSocket(url, 'mqtt'); } catch (e) { return h.onfail && h.onfail(); }
+    ws = w; w.binaryType = 'arraybuffer'; buf = new Uint8Array(0);
+    w.onopen = function(){ w.send(pkt(0x10, cat([str('MQTT'), new Uint8Array([4, 2, 0, 60]), str('bur' + rid(10))]))); };
+    w.onmessage = function(ev){
+      buf = cat([buf, new Uint8Array(ev.data)]);
+      while (buf.length >= 2) {
+        var i = 1, len = 0, mul = 1, b;
+        do { if (i >= buf.length) return; b = buf[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
+        if (buf.length < i + len) return;
+        var first = buf[0], body = buf.slice(i, i + len); buf = buf.slice(i + len);
+        var type = first >> 4;
+        if (type === 2) {
+          if (body[1] !== 0) { closed = true; try { w.close(); } catch (e) {} return h.onfail && h.onfail(); }
+          w.send(pkt(0x82, cat([new Uint8Array([0, 1]), str(MQ_PFX + id), new Uint8Array([0])])));
+        } else if (type === 9) {
+          if (!opened) { opened = true; h.onopen(); } else if (h.onreopen) h.onreopen();
+        } else if (type === 3) {
+          var tl = (body[0] << 8) | body[1], st = 2 + tl + (((first >> 1) & 3) ? 2 : 0), m;
+          try { m = JSON.parse(dec.decode(body.slice(st))); } catch (e) { continue; }
+          if (m && m.payload) h.onmsg(m.src, m.payload);
+        }
+      }
+    };
+    w.onclose = function(){ clearInterval(hb); if (closed) return; if (!opened) return h.onfail && h.onfail(); rt = setTimeout(connect, 1500); };
+    w.onerror = function(){};
+    hb = setInterval(function(){ try { if (w.readyState === 1) w.send(new Uint8Array([0xC0, 0])); } catch (e) {} }, 25000);
+  }
+  connect();
+  return {
+    send: function(dst, payload){ if (ws && ws.readyState === 1 && opened) { ws.send(pkt(0x30, cat([str(MQ_PFX + dst), enc.encode(JSON.stringify({ src: id, payload: payload }))]))); return true; } return false; },
+    live: function(){ return !!ws && ws.readyState === 1 && opened; },
+    close: function(){ closed = true; clearInterval(hb); clearTimeout(rt); try { ws && ws.close(); } catch (e) {} }
+  };
+}
+/* Vários servidores ao mesmo tempo; a primeira cópia da mensagem que chegar vale. */
+function relay(id, h){
+  var o = window.PEER_OPTS || {}, urls = o.mqtt || MQ_URLS, ts = [], st = [], seq = 0, seen = {}, nseen = 0, anyOpen = false, failed = 0;
+  var total = 1 + urls.length;
+  function hh(i){
+    return {
+      onopen: function(){ st[i] = 'ok'; if (!anyOpen) { anyOpen = true; h.onopen(); } },
+      onreopen: function(){ if (h.onreopen) h.onreopen(); },
+      onfail: function(){ st[i] = 'falhou'; if (++failed >= total && !anyOpen) h.onfail && h.onfail(); },
+      onerror: function(t){ if (i === 0 && h.onerror) h.onerror(t); },
+      onexpire: function(){ if (i === 0 && h.onexpire && !ts.slice(1).some(function(t){ return t.live(); })) h.onexpire(); },
+      onmsg: function(src, p){
+        if (!p || typeof p.s !== 'number') return;
+        var k = src + ':' + p.s; if (seen[k]) return;
+        if (++nseen > 800) { seen = {}; nseen = 0; }
+        seen[k] = 1; h.onmsg(src, p.p);
+      }
+    };
+  }
+  st[0] = '…'; ts.push(relayPJ(id, hh(0)));
+  urls.forEach(function(u, j){ st[j + 1] = '…'; ts.push(relayMQ(u, id, hh(j + 1))); });
+  return {
+    send: function(dst, payload){ var m = { s: ++seq, p: payload }, ok = false; ts.forEach(function(t){ if (t.send(dst, m)) ok = true; }); return ok; },
+    live: function(){ return ts.some(function(t){ return t.live(); }); },
+    status: function(){ return 'A:' + st[0] + ' B:' + (st[1] || '-') + ' C:' + (st[2] || '-') + ' D:' + (st[3] || '-'); },
+    close: function(){ ts.forEach(function(t){ t.close(); }); }
   };
 }
 function chan(sendFn){
@@ -850,7 +922,7 @@ window.P2P = {
         }
       });
       peer = { destroy: function(){ clearInterval(ackT); r.close(); } };
-      setTimeout(function(){ if (!done) { clearInterval(ackT); r.close(); rej(new Error('Não conectou. O amigo precisa estar com a mesa aberta e a tela ligada. Confira o código.')); } }, 25000);
+      setTimeout(function(){ if (!done) { clearInterval(ackT); r.close(); rej(new Error('Não conectou (' + r.status() + '). O amigo precisa estar com a mesa aberta e a tela ligada. Confira o código.')); } }, 25000);
     });
   },
   supported: !!window.RTCPeerConnection,
