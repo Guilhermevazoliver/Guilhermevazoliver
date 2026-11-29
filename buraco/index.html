@@ -750,39 +750,71 @@ function newPc(){
 /* ---------- Código curto (5 caracteres) via corretor PeerJS ---------- */
 var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function shortCode(){ var a = new Uint8Array(5), o = ''; crypto.getRandomValues(a); for (var i = 0; i < 5; i++) o += ALPHA[a[i] % ALPHA.length]; return o; }
-var ICE = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }
-];
-var lastConn = null;
-function peerOpts(){ var o = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } }, x = window.PEER_OPTS || {}; for (var k in x) o[k] = x[k]; return o; }
-function iceInfo(){ try { var c = lastConn && lastConn.peerConnection; return c ? ' [ICE: ' + c.iceConnectionState + ', sinalização: ' + (peer && peer.disconnected ? 'caiu' : 'ok') + ']' : ''; } catch (e) { return ''; } }
-function adapt(conn){
-  lastConn = conn;
+/* Relé: as mensagens passam pelo servidor do corretor PeerJS (WebSocket 443),
+   sem ligação direta entre os celulares. Funciona em 4G, hotspot e Wi-Fi com bloqueio. */
+function relayUrl(id, token){
+  var o = window.PEER_OPTS || {}, secure = o.secure !== false, host = o.host || '0.peerjs.com', port = o.port || 443, path = o.path || '/';
+  return (secure ? 'wss://' : 'ws://') + host + ':' + port + path + 'peerjs?key=' + (o.key || 'peerjs') + '&id=' + id + '&token=' + token;
+}
+function rid(n){ var a = new Uint8Array(n), o = ''; crypto.getRandomValues(a); for (var i = 0; i < n; i++) o += ALPHA[a[i] % ALPHA.length]; return o; }
+/* Abre a sessão no corretor. h: {onopen, onmsg(m), onclose, onexpire}. Reconecta sozinho. */
+function relay(id, h){
+  var token = rid(12), ws = null, hb = null, closed = false, opened = false, rt = null;
+  function connect(){
+    var w; try { w = new WebSocket(relayUrl(id, token)); } catch (e) { return h.onfail && h.onfail(); }
+    ws = w;
+    w.onmessage = function(ev){
+      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'OPEN') { if (!opened) { opened = true; h.onopen(); } else if (h.onreopen) h.onreopen(); }
+      else if (m.type === 'ID-TAKEN' || m.type === 'INVALID-KEY') { closed = true; h.onerror && h.onerror(m.type); }
+      else if (m.type === 'EXPIRE') h.onexpire && h.onexpire(m.src);
+      else if (m.type === 'OFFER' && m.payload) h.onmsg(m.src, m.payload);
+    };
+    w.onclose = function(){
+      clearInterval(hb);
+      if (closed) return;
+      if (!opened) return h.onfail && h.onfail();
+      rt = setTimeout(connect, 1500);
+    };
+    w.onerror = function(){};
+    hb = setInterval(function(){ try { if (w.readyState === 1) w.send('{"type":"HEARTBEAT"}'); } catch (e) {} }, 5000);
+  }
+  connect();
+  return {
+    send: function(dst, payload){ if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'OFFER', dst: dst, payload: payload })); return true; } return false; },
+    live: function(){ return !!ws && ws.readyState === 1; },
+    close: function(){ closed = true; clearInterval(hb); clearTimeout(rt); try { ws && ws.close(); } catch (e) {} }
+  };
+}
+function chan(sendFn){
   var d = { readyState: 'connecting', onopen: null, onclose: null, onmessage: null,
-    send: function(x){ conn.send(x); }, close: function(){ try { conn.close(); } catch (e) {} } };
-  conn.on('open', function(){ d.readyState = 'open'; if (d.onopen) d.onopen(); });
-  conn.on('data', function(x){ if (d.onmessage) d.onmessage({ data: x }); });
-  conn.on('close', function(){ d.readyState = 'closed'; if (d.onclose) d.onclose(); });
-  conn.on('error', function(){ d.readyState = 'closed'; if (d.onclose) d.onclose(); });
+    send: function(x){ if (!sendFn(x)) throw new Error('sem conexão'); }, close: function(){} };
   return d;
 }
 function hostShort(rules, target, nick, tries){
   return new Promise(function(res, rej){
-    if (!window.Peer) return rej(new Error('Este navegador não abriu o módulo de código curto.'));
-    var code = shortCode(), pr = new window.Peer('buraco-' + code, peerOpts()); peer = pr;
-    var done = false;
-    pr.on('open', function(){ done = true; res(code); });
-    pr.on('connection', function(conn){
-      if (ch && ch.readyState === 'open') { try { conn.close(); } catch (e) {} return; }
-      wire(adapt(conn));
+    var code = shortCode(), done = false, guest = null, d = null;
+    var r = relay('buraco-' + code, {
+      onopen: function(){ done = true; res(code); },
+      onfail: function(){ if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Verifique a internet ou use o código longo.')); },
+      onerror: function(t){
+        if (!done && t === 'ID-TAKEN' && (tries || 0) < 4) { r.close(); hostShort(rules, target, nick, (tries || 0) + 1).then(res, rej); return; }
+        if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Tente de novo.'));
+      },
+      onmsg: function(src, p){
+        if (p.k === 'hi') {
+          if (d && d.readyState === 'open' && src !== guest) return;
+          guest = src; r.send(src, { k: 'ack' });
+          if (!d || d.readyState !== 'open') {
+            d = chan(function(x){ return r.send(guest, { k: 'd', d: x }); });
+            d.close = function(){ d.readyState = 'closed'; try { r.send(guest, { k: 'bye' }); } catch (e) {} };
+            wire(d); d.readyState = 'open'; d.onopen && d.onopen();
+          } else pushAll();
+        } else if (p.k === 'd' && d && src === guest && d.onmessage) d.onmessage({ data: p.d });
+        else if (p.k === 'bye' && d && src === guest) { d.readyState = 'closed'; d.onclose && d.onclose(); }
+      }
     });
-    pr.on('error', function(e){
-      if (!done && e && e.type === 'unavailable-id' && (tries || 0) < 4) { try { pr.destroy(); } catch (x) {} hostShort(rules, target, nick, (tries || 0) + 1).then(res, rej); return; }
-      if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Verifique a internet ou use o código longo.'));
-    });
-    setTimeout(function(){ if (!done) rej(new Error('O serviço de código curto não respondeu. Use o código longo.')); }, 12000);
+    peer = { destroy: function(){ r.close(); } };
   });
 }
 window.P2P = {
@@ -796,17 +828,29 @@ window.P2P = {
     teardown(); role = 'guest';
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     return new Promise(function(res, rej){
-      if (!window.Peer) return rej(new Error('Este navegador não abriu o módulo de código curto.'));
-      var pr = new window.Peer(peerOpts()); peer = pr; var done = false;
-      pr.on('open', function(){
-        var conn = pr.connect('buraco-' + code, { reliable: true });
-        wire(adapt(conn)); armTimeout(); conn.on('open', function(){ done = true; res(); });
+      var done = false, me = 'g' + rid(7), host = 'buraco-' + code, d = null, ackT = null, tries = 0;
+      function hi(){ r.send(host, { k: 'hi' }); }
+      var r = relay(me, {
+        onopen: function(){
+          hi(); ackT = setInterval(function(){ if (!done && ++tries < 12) hi(); }, 2500);
+        },
+        onreopen: function(){ if (done) hi(); },
+        onfail: function(){ if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Verifique a internet.')); else cb.status('fail'); },
+        onerror: function(){ if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Tente de novo.')); },
+        onexpire: function(){ if (!done) { clearInterval(ackT); r.close(); rej(new Error('Código não encontrado. Confira as letras e peça ao amigo para manter a mesa aberta.')); } },
+        onmsg: function(src, p){
+          if (src !== host) return;
+          if (p.k === 'ack' && !done) {
+            done = true; clearInterval(ackT);
+            d = chan(function(x){ return r.send(host, { k: 'd', d: x }); });
+            d.close = function(){ d.readyState = 'closed'; try { r.send(host, { k: 'bye' }); } catch (e) {} };
+            wire(d); d.readyState = 'open'; d.onopen && d.onopen(); res();
+          } else if (p.k === 'd' && d && d.onmessage) d.onmessage({ data: p.d });
+          else if (p.k === 'bye' && d) { d.readyState = 'closed'; d.onclose && d.onclose(); }
+        }
       });
-      pr.on('error', function(e){
-        var m = e && e.type === 'peer-unavailable' ? 'Código não encontrado. Confira as letras e peça ao amigo para manter a mesa aberta.' : 'Não consegui falar com o serviço de código curto. Verifique a internet.';
-        if (!done) rej(new Error(m)); else { cb.status('fail'); }
-      });
-      setTimeout(function(){ if (!done) rej(new Error('Não conectou' + iceInfo() + '. A rede pode estar bloqueando a ligação entre os celulares. Tente trocar de rede (um celular no 4G e outro no Wi-Fi).')); }, 35000);
+      peer = { destroy: function(){ clearInterval(ackT); r.close(); } };
+      setTimeout(function(){ if (!done) { clearInterval(ackT); r.close(); rej(new Error('Não conectou. O amigo precisa estar com a mesa aberta e a tela ligada. Confira o código.')); } }, 25000);
     });
   },
   supported: !!window.RTCPeerConnection,
