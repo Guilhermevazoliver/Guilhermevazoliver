@@ -152,6 +152,10 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 #bar .row{flex-wrap:wrap;justify-content:center}
 #hand .c.stg{box-shadow:0 0 0 2px #7bdcff,0 4px 10px rgba(0,0,0,.5);filter:brightness(.88)}
 .selpts.okp{color:#9dffc4;background:rgba(80,224,138,.16);border-color:rgba(80,224,138,.5)}
+/* Mão em leque */
+#hand .c{transform:translateY(var(--dy,0px)) rotate(var(--rot,0deg));transform-origin:50% 130%}
+#hand .c.sel{transform:translateY(calc(var(--dy,0px) - 16px)) rotate(var(--rot,0deg))}
+.hrow{padding-bottom:calc(var(--cw)*.2)}
 #hand.man .c{touch-action:none;cursor:grab}
 #hand .c{cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
 #hand .c.deal{animation:dealIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*45ms)}
@@ -1481,7 +1485,7 @@ function layoutHand(){
   if (ov === 'pass') { el.innerHTML = ''; return; }
   var hand = G.hands[seat()], nw = newCards.filter(function(c){ return hand.indexOf(c) >= 0; });
   var ids = nw.concat(sortHand(hand.filter(function(c){ return nw.indexOf(c) < 0; }))), n = ids.length, nNew = nw.length;
-  var cw = curCw, avail = Math.max(140, el.clientWidth - 22), GAP = 12;
+  var cw = curCw, avail = Math.max(140, el.clientWidth - 22 - cw * .55), GAP = 12;
   var per = Math.max(1, Math.floor((avail - cw - GAP) / (cw * .38)) + 1), rowsN = Math.max(1, Math.ceil(n / per)), base = Math.ceil(n / rowsN);
   var html = '', a, idx = 0;
   for (a = 0; a < n; a += base) {
@@ -1492,7 +1496,8 @@ function layoutHand(){
     for (var i = a; i < b; i++) {
       var ml = i === a ? 0 : (step - cw) + (hasB && i === nNew ? GAP : 0) + (hbrk[ids[i]] ? 10 : 0);
       var id = ids[i], cls = (stage.length && stageIds().indexOf(id) >= 0 ? 'stg ' : '') + (sel.has(id) ? 'sel ' : '') + (nw.indexOf(id) >= 0 ? 'new ' : '') + (dealNow ? 'deal' : '');
-      html += cardHTML(id, cls, 'button', 'margin-left:' + ml.toFixed(1) + 'px;--i:' + (idx++));
+      var tt = c > 1 ? (i - a - (c - 1) / 2) / ((c - 1) / 2) : 0, maxA = Math.min(11, 2 + c * .7);   // leque: gira a partir do centro e curva as pontas para baixo
+      html += cardHTML(id, cls, 'button', 'margin-left:' + ml.toFixed(1) + 'px;--i:' + (idx++) + ';--rot:' + (tt * maxA).toFixed(1) + 'deg;--dy:' + (tt * tt * cw * .16).toFixed(1) + 'px');
     }
     html += '</div>';
   }
