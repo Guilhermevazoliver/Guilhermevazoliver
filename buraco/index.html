@@ -285,6 +285,14 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 .mstack .c{--w:var(--kw,34px);font-size:calc(var(--kw,34px)*.42);margin:0}
 .mstack .c + .c{margin-top:calc(var(--st,18px) - var(--kw,34px)*1.4)}
 .mstack .c .tl{flex-direction:row;align-items:baseline;gap:1px;left:7%;top:3%}
+/* Jogos baixados em leque horizontal */
+.melds.cols{display:flex;flex-wrap:wrap;grid-template-columns:none;align-content:flex-start;align-items:flex-start;gap:6px}
+.melds.cols .meld{flex:0 0 auto;min-width:0}
+.melds.cols .meld.compact{width:var(--colw,56px)}
+.mstack{flex-direction:row;align-items:flex-end;padding:0 calc(var(--kw,34px)*.1) calc(var(--kw,34px)*.2) calc(var(--kw,34px)*.1)}
+.mstack .c{transform:translateY(var(--dy,0px)) rotate(var(--rot,0deg));transform-origin:50% 130%}
+.mstack .c + .c{margin-top:0;margin-left:calc(var(--fs,14px) - var(--kw,34px))}
+.mstack .c .tl{left:6%;top:2%}
 .mstack .c.wild{box-shadow:0 0 0 2px #ff9d2e,0 2px 6px rgba(0,0,0,.5);background:linear-gradient(165deg,#fff3c9,#ffdf8a)}
 .mstack .c.wild::after{content:"★";position:absolute;right:5%;top:2%;font-size:.8em;color:#d96b00}
 .mtile{width:100%;min-height:var(--th,52px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;text-align:center;line-height:1.05;border-radius:7px;background:linear-gradient(165deg,#fffef9,#f1e9d4);color:var(--ink);padding:3px 2px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
@@ -2100,12 +2108,17 @@ function meldsHTML(p, mine){
   });
   return h;
 }
+/* Leque horizontal: calcula quantas linhas os jogos ocupam para um tamanho de carta (kw) e passo (fs). */
+function packMelds(el, kw, fs){
+  var ms = el.querySelectorAll('.meld'), W = el.clientWidth - 6, gap = 6, rows = 1, x = 0, anyComp = false, ws = [];
+  [].forEach.call(ms, function(m){ var len = +m.dataset.len, comp = m.classList.contains('compact'); ws.push(comp ? Math.max(kw + 22, 54) : kw + (len - 1) * fs + 12 + kw * .2); });
+  ws.forEach(function(w){ w = Math.min(w, W); if (x && x + w > W) { rows++; x = 0; } x += w + gap; });
+  var th = Math.max(46, kw * 1.4 * .9), rowH = 16 + 10 + Math.max(kw * 1.4 + kw * .2, el.querySelector('.compact') ? th : 0);
+  return { rows: rows, rowH: rowH, h: rows * rowH + (rows - 1) * gap + 6, th: th };
+}
 function melNeed(el, kw){
-  var ms = el.querySelectorAll('.meld'), n = ms.length; if (!n) return 30;
-  var W = el.clientWidth - 6, gap = 6, anyComp = !!el.querySelector('.compact'), ch = kw * 1.4, colW = Math.max(kw + 10, anyComp ? 56 : 0);
-  var cols = Math.max(1, Math.floor((W + gap) / (colW + gap))), rows = Math.ceil(n / cols), minStep = Math.max(9, kw * .5), th = Math.max(44, ch * .9), need = 0;
-  [].forEach.call(ms, function(m){ var len = +m.dataset.len, comp = m.classList.contains('compact'); need = Math.max(need, 27 + (comp ? th : ch + (len - 1) * minStep)); });
-  return rows * need + (rows - 1) * gap + 6;
+  if (!el.querySelectorAll('.meld').length) return 30;
+  return packMelds(el, kw, Math.max(10, kw * .34)).h;
 }
 /* Reparte a altura entre as áreas de jogos (minha e do adversário) conforme o que cada uma precisa. */
 function balanceZones(){
@@ -2119,20 +2132,18 @@ function fitMelds(el){
   if (!el) return;
   var ms = el.querySelectorAll('.meld'), n = ms.length; el.classList.add('cols');
   if (!n) return;
-  var W = el.clientWidth - 6, H = el.clientHeight - 6, gap = 6, hh = 17, anyComp = !!el.querySelector('.compact');
-  var info = [].map.call(ms, function(m){ return { len: +m.dataset.len, comp: m.classList.contains('compact') }; });
-  var kwMax = Math.max(30, Math.round(curCw * .82)), kwMin = 15, kw, fit = null, tall = 1;
-  info.forEach(function(x){ if (!x.comp) tall = Math.max(tall, x.len); });
-  for (kw = kwMax; kw >= kwMin; kw -= 2) {
-    var ch = kw * 1.4, colW = Math.max(kw + 10, anyComp ? 50 : 0), cols = Math.max(1, Math.floor((W + gap) / (colW + gap))), rows = Math.ceil(n / cols);
-    var rowH = (H - (rows - 1) * gap) / rows, minStep = Math.max(9, kw * .5), th = Math.max(44, ch * .9), need = 0;
-    info.forEach(function(x){ need = Math.max(need, hh + 8 + (x.comp ? th : ch + (x.len - 1) * minStep)); });
-    if (need <= rowH) { fit = { kw: kw, colW: colW, rowH: rowH, ch: ch, minStep: minStep, th: th }; break; }
+  var H = el.clientHeight - 6, kwMax = Math.max(30, Math.round(curCw * .82)), kwMin = 16, kw, fit = null, k, fsl;
+  for (kw = kwMax; kw >= kwMin && !fit; kw -= 2) {
+    fsl = [kw * .55, kw * .44, kw * .36, kw * .3];
+    for (k = 0; k < fsl.length; k++) { var fs = Math.max(9, fsl[k]), r = packMelds(el, kw, fs); if (r.h <= H) { fit = { kw: kw, fs: fs, th: r.th }; break; } }
   }
   var scroll = !fit;
-  if (!fit) { kw = kwMin; var c2 = kw * 1.4; fit = { kw: kw, colW: Math.max(kw + 10, anyComp ? 50 : 0), rowH: 0, ch: c2, minStep: Math.max(9, kw * .5), th: Math.max(44, c2 * .9) }; }
-  var step = tall > 1 && fit.rowH ? Math.max(fit.minStep, Math.min(fit.kw * .95, (fit.rowH - hh - 8 - fit.ch) / (tall - 1))) : (tall > 1 ? fit.minStep : fit.kw * .6);
-  var st = el.style; st.setProperty('--kw', fit.kw + 'px'); st.setProperty('--st', step.toFixed(1) + 'px'); st.setProperty('--colw', fit.colW + 'px'); st.setProperty('--th', fit.th.toFixed(0) + 'px');
+  if (!fit) { kw = kwMin; fit = { kw: kw, fs: Math.max(9, kw * .3), th: Math.max(46, kw * 1.26) }; }
+  [].forEach.call(ms, function(m){
+    var cs = m.querySelectorAll('.mstack .c'), c = cs.length; if (!c) return;
+    [].forEach.call(cs, function(card, i){ var t = c > 1 ? (i - (c - 1) / 2) / ((c - 1) / 2) : 0, ang = Math.min(9, 2 + c * 1.4); card.style.setProperty('--rot', (t * ang).toFixed(1) + 'deg'); card.style.setProperty('--dy', (t * t * fit.kw * .12).toFixed(1) + 'px'); });
+  });
+  var st = el.style; st.setProperty('--kw', fit.kw + 'px'); st.setProperty('--fs', fit.fs.toFixed(1) + 'px'); st.setProperty('--colw', Math.max(fit.kw + 22, 54) + 'px'); st.setProperty('--th', fit.th.toFixed(0) + 'px');
   el.classList.toggle('scrolls', scroll);
 }
 function lastHTML(){
