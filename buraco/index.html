@@ -292,14 +292,21 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
   #mid{gap:10px;padding:6px}
   #opp,#me{border-right:1px solid var(--line)}
 }
+
+/* Cronômetro circular no avatar da vez */
+.player .av,.sc .av{position:relative}
+#table.ringon .player.turn .av::after,#table.ringon .sc.turn .av::after{content:attr(data-s);position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(var(--rc,#4fe08a) calc(var(--rp,100)*1%),rgba(255,255,255,.16) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));pointer-events:none}
+#table.renew .player.turn .av::after,#table.renew .sc.turn .av::after{animation:ringpop .6s ease-out}
+@keyframes ringpop{0%{transform:scale(.85);opacity:.4}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+#table.ringon #tbar.warn #tsec{font-size:14px}
 </style>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Buraco">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>window.__NOLINK = true;</script>
+.codein{text-transform:uppercase;letter-spacing:.2em;text-align:center;font-weight:700}
+
+/* ---------- Jogos em colunas (otimização visual da mesa) ---------- */
+.melds.cols{display:grid;grid-template-columns:repeat(auto-fill,var(--colw,56px));justify-content:start;align-content:start;align-items:start;gap:6px;padding:3px;overflow-x:hidden;overflow-y:hidden;flex-wrap:nowrap}
+.melds.cols.scrolls{overflow-y:auto}
+.melds.cols .hint{grid-column:1/-1}
+.melds.cols .meld{display:flex;flex-direction:column;align-items:center;padding:2px 3px 5px;margin:0;border-radius:9px;background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.12);position:relative;min-width:0;cursor:default;color:inherit;font:inherit}
 </head>
 <body>
 <section id="lobby"><div class="wrap">
@@ -491,8 +498,9 @@ window.addEventListener('error', function (e) {
     return { gid: Date.now().toString(36) + rnd(1e6).toString(36), mode: presetOf(R), rules: R, target: target, st: 'wait', np: np,
       p: pl, round: 0, totals: [0, 0], starter: 0, n: 0 };
   }
-  var TURN_MS = (root.process && root.process.env && +root.process.env.TURN_MS) || 20000;   // configurável no servidor (testes usam turnos curtos)
+  var TURN_MS = (root.process && root.process.env && +root.process.env.TURN_MS) || 30000;   // configurável no servidor (testes usam turnos curtos)
   var TM_OPTS = [15000, 20000, 30000, 45000, 60000];
+  var DEAD_MS = (root.process && root.process.env && +root.process.env.DEAD_MS) || 60000;   // morto direto: prazo integral
   function tmOf(G) { return TM_OPTS.indexOf(G.tm) >= 0 ? G.tm : TURN_MS; }
   function deal(G) {
     var d = shuffle(deck(rulesOf(G).joker), G.seed != null ? mkRng((G.seed + (G.round + 1) * 40503 + (G.gno || 0) * 7919) >>> 0) : null);
@@ -500,7 +508,7 @@ window.addEventListener('error', function (e) {
     G.mortos = [d.splice(0, 11), d.splice(0, 11)];
     G.stock = d; G.lixo = []; G.melds = [[], []]; G.took = [false, false];
     G.round++; G.turn = G.starter; G.phase = 'draw'; G.st = 'play';
-    G.last = null; G.fresh = []; G.res = null; G.n++; G.dl = Date.now() + tmOf(G);
+    G.last = null; G.fresh = []; G.res = null; G.n++; G.dl = Date.now() + tmOf(G); G.tk = { k: 'NORMAL', why: 'turno', ms: tmOf(G) }; G.ina = { cons: G.hands.map(function(){ return 0; }), tot: G.hands.map(function(){ return 0; }) }; G.aid = [];
     return G;
   }
   function needClean(G) { return rulesOf(G).limpa; }
@@ -539,7 +547,9 @@ window.addEventListener('error', function (e) {
   function act(G0, p, a) {
     var G = JSON.parse(JSON.stringify(G0));
     if (G.st !== 'play') throw E('A rodada não está em andamento.');
+    if (a.t === 'here') { if (!G.ina) G.ina = { cons: G.hands.map(function(){ return 0; }), tot: G.hands.map(function(){ return 0; }) }; G.ina.cons[p] = 0; G.n++; return G; }   // confirmação de presença: não renova o relógio
     if (G.turn !== p) throw E('Aguarde a sua vez.');
+    if (a.id !== undefined) { G.aid = G.aid || []; if (G.aid.indexOf(a.id) >= 0) throw E('Jogada duplicada ignorada.'); G.aid.push(a.id); if (G.aid.length > 30) G.aid.shift(); }
     if (G.pz && G.pz.st === 'on') throw E('O jogo está em pausa.');
     if (G.pz && G.pz.st === 'no') G.pz = null;
     var hand = G.hands[p], tm = TM(G, p), R = rulesOf(G), allowSet = R.trinca, m, ids = a.ids || [];
@@ -556,13 +566,13 @@ window.addEventListener('error', function (e) {
       case 'draw':
         phase('draw');
         if (!G.stock.length) throw E('O monte acabou.');
-        var c = G.stock.pop(); hand.push(c); G.fresh = [c]; G.last = { p: p, k: 'draw' };
+        var c = G.stock.pop(); hand.push(c); G.fresh = [c]; G.lr = c; G.last = { p: p, k: 'draw' };
         refill(G); G.phase = 'play'; break;
       case 'lixo':
         phase('draw');
         if (!G.lixo.length) throw E('O lixo está vazio.');
         G.last = { p: p, k: 'lixo', n: G.lixo.length };
-        if (R.open) { G.fresh = G.lixo.slice(); hand.push.apply(hand, G.lixo); }
+        if (R.open) { G.fresh = G.lixo.slice(); hand.push.apply(hand, G.lixo); G.lr = G.lixo[G.lixo.length - 1]; }
         else {
           var top = G.lixo[G.lixo.length - 1];
           if (a.meld != null && G.melds[tm][a.meld]) {
@@ -575,7 +585,7 @@ window.addEventListener('error', function (e) {
             if (!m) throw E('Essas cartas não formam jogo com a carta do topo do lixo.' + noSet);
             take(ids); G.melds[tm].push(m.cards);
           } else throw E('Lixo fechado: a carta do topo precisa entrar em um jogo seu.');
-          var rest = G.lixo.slice(0, -1); G.fresh = rest; hand.push.apply(hand, rest);
+          var rest = G.lixo.slice(0, -1); G.fresh = rest; hand.push.apply(hand, rest); G.lr = top;
         }
         G.lixo = []; G.phase = 'play'; settle(G, p, true); break;
       case 'meld':
@@ -600,7 +610,12 @@ window.addEventListener('error', function (e) {
       default: throw E('Jogada desconhecida.');
     }
     G.n++;
-    G.dl = (G.st === 'play' && (G.turn !== G0.turn || G0.st !== 'play')) ? Date.now() + tmOf(G) : (G.st === 'play' ? G0.dl : 0);
+    /* Cronômetro: só jogada válida confirmada renova (substitui, não acumula). Morto direto = prazo integral (DEAD_MS); troca de vez = novo prazo. */
+    if (G.st !== 'play') { G.dl = 0; G.tk = { k: 'FINISHED', why: 'fim', ms: 0 }; }
+    else if (G.turn !== G0.turn) { G.dl = Date.now() + tmOf(G); G.tk = { k: 'NORMAL', why: 'turno', ms: tmOf(G) }; }
+    else if (G.last && G.last.morto && a.t !== 'discard') { G.dl = Date.now() + DEAD_MS; G.tk = { k: 'DEAD_HAND_DIRECT', why: 'morto', ms: DEAD_MS }; }
+    else { G.dl = Date.now() + tmOf(G); G.tk = { k: 'NORMAL', why: a.t, ms: tmOf(G) }; }
+    if (G.ina) G.ina.cons[p] = 0;
     return G;
   }
   /* Pausa combinada: um pede (ask), todos os humanos precisam aceitar (ok); recusar (no) cancela; retomar (resume) ou o tempo acabar volta ao jogo. */
@@ -635,6 +650,7 @@ window.addEventListener('error', function (e) {
   function auto(G0, p) {
     var G = G0;
     if (G.st !== 'play' || G.turn !== p) return G;
+    var prevCons = (G.ina && G.ina.cons[p]) || 0, prevTot = (G.ina && G.ina.tot[p]) || 0;
     try {
       if (G.phase === 'draw') {
         if (G.stock.length) G = act(G, p, { t: 'draw' });
@@ -656,8 +672,14 @@ window.addEventListener('error', function (e) {
       keep[c] = v - pts(c) * .1;
     });
     var order = hand.slice().sort(function (a, b) { return keep[a] - keep[b]; });
+    if (G.lr && hand.indexOf(G.lr) >= 0) order.unshift(G.lr);   // 1º critério: a última carta recebida (se o descarte for legal)
     for (var i = 0; i < order.length; i++) {
-      try { var R = act(G, p, { t: 'discard', ids: [order[i]] }); if (R.last) R.last.auto = true; return R; }
+      try {
+        var R = act(G, p, { t: 'discard', ids: [order[i]] }); if (R.last) R.last.auto = true;
+        if (!R.ina) R.ina = { cons: R.hands.map(function(){ return 0; }), tot: R.hands.map(function(){ return 0; }) };
+        R.ina.cons[p] = prevCons + 1; R.ina.tot[p] = prevTot + 1;   // uma ocorrência por turno automático (compra+descarte contam uma vez)
+        return R;
+      }
       catch (e) { if (!e.rule) throw e; }
     }
     return G;
@@ -682,7 +704,7 @@ window.addEventListener('error', function (e) {
   function rematch(G) { G.totals = [0, 0]; G.round = 0; G.cano = [0, 0]; G.gno = (G.gno || 0) + 1; return deal(G); }
 
   root.Buraco = { rank: rank, suit: suit, pts: pts, validCard: validCard, deck: deck, analyze: analyze, bonus: bonus,
-    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, pause: pause, tmOf: tmOf, TM_OPTS: TM_OPTS, TURN_MS: TURN_MS, lixoFits: lixoFits,
+    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, pause: pause, DEAD_MS: DEAD_MS, tmOf: tmOf, TM_OPTS: TM_OPTS, TURN_MS: TURN_MS, lixoFits: lixoFits,
     canBater: canBater, mortoAvail: mortoAvail, teamOf: TM, nPlayers: NP, teamHand: teamHand, rematch: rematch, sum: sum,
     PRESETS: PRESETS, normRules: normRules, presetOf: presetOf, rules: rulesOf, lixoPlan: lixoPlan };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -733,8 +755,9 @@ function waitIce(p){
 function cleanNick(x){ var s = String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20); return s; }
 function cleanAct(a){
   if (!a || typeof a !== 'object') return null;
-  if (['draw', 'lixo', 'meld', 'add', 'discard'].indexOf(a.t) < 0) return null;
+  if (['draw', 'lixo', 'meld', 'add', 'discard', 'here'].indexOf(a.t) < 0) return null;
   var out = { t: a.t };
+  if (typeof a.id === 'string' && /^[A-Za-z0-9_-]{4,24}$/.test(a.id)) out.id = a.id;
   if (a.ids !== undefined) { if (!Array.isArray(a.ids) || a.ids.length > 14 || !a.ids.every(B.validCard)) return null; out.ids = a.ids; }
   if (a.meld !== undefined) { if (!Number.isInteger(a.meld) || a.meld < 0 || a.meld > 40) return null; out.meld = a.meld; }
   return out;
@@ -1313,7 +1336,7 @@ var G = null, onG = null, onS = null, LG = null;          // G = jogo exibido; o
 var local = false, localSeat = 0;
 var ws = null, connected = false, ready = false, retry = 0;
 var acct = null, left = null, free = 5;
-var sel = new Set(), pick = null, sortBy = 'suit', manualOrder = [], hbrk = {}, dragSup = 0, ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 20000, pzEnd = 0, pzSeen = '', toastT = null;
+var sel = new Set(), pick = null, sortBy = 'suit', manualOrder = [], hbrk = {}, dragSup = 0, ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 30000, pzEnd = 0, pzSeen = '', toastT = null;
 var newCards = [], newFrom = '', curCw = 48, dealNow = false, roundKey = null, animN = null, prevTop = '', celebrated = '';
 var gateMode = 'signup', gateErr = '', gateBusy = false, gateReason = '', gateVals = { name:'', email:'' };
 var lastAction = null, blockedAction = null, forceSheet = false, lastSheet = '', lastSheetOv = null, lastLobby = '';
@@ -1680,7 +1703,7 @@ function play(a){
       if (link && (G.st !== 'play' || G.turn !== localSeat)) { link.last = encTurn(); link.acts = []; ov = 'linkio'; render(); }
     }
     catch (e) { if (e.rule) toast(e.message); else throw e; }
-  } else send({ t:'act', a:a });
+  } else { a.id = randHex(6) + (G ? G.n : 0); send({ t:'act', a:a }); }
 }
 function myTurn(){ return !!G && G.st === 'play' && G.turn === seat() && ov !== 'pass' && (local || connected); }
 function tapMonte(){
@@ -2157,19 +2180,45 @@ function renderTable(){
   $('oppMelds').classList.add('cols'); $('myMelds').classList.add('cols'); balanceZones();
   fitMelds($('oppMelds')); fitMelds($('myMelds'));
   dealNow = false;
+  timerNotices();
   tick();
   if (newState) { animN = G.n; if (!newRound) flights(); }
 }
 
 /* ---------- Relógio da vez ---------- */
+var lastDeadline = 0, lastBeep = -1, tkSeen = '';
 function tick(){
   var pt = $('pzt'); if (pt) { var rs = Math.max(0, Math.ceil((pzEnd - Date.now()) / 1000)); pt.textContent = Math.floor(rs / 60) + ':' + ('0' + (rs % 60)).slice(-2); }
-  var tb = $('tbar'); if (!tb) return;
-  if (local || !G || G.st !== 'play' || !deadline || ov === 'pass') { tb.hidden = true; return; }
-  var total = B.tmOf(G), rem = Math.max(0, deadline - Date.now()), mine = G.turn === seat();
+  var tb = $('tbar'), tbl = $('table'); if (!tb) return;
+  if (local || !G || G.st !== 'play' || !deadline || ov === 'pass') { tb.hidden = true; if (tbl) tbl.classList.remove('ringon'); return; }
+  var total = (G.tk && G.tk.ms) || B.tmOf(G), rem = Math.max(0, deadline - Date.now()), mine = G.turn === seat(), sec = Math.ceil(rem / 1000);
+  var col = rem > 15000 ? '#4fe08a' : rem > 5000 ? '#ffc83d' : '#ff5d5d';
   tb.hidden = false; tb.classList.toggle('warn', rem <= 5000); tb.classList.toggle('mine', mine);
   $('tfill').style.width = Math.min(100, rem / total * 100) + '%';
-  $('tsec').textContent = (mine ? 'Sua vez ' : pname(G.turn).slice(0, 8) + ' ') + Math.ceil(rem / 1000) + 's';
+  $('tsec').textContent = (mine ? 'Sua vez ' : pname(G.turn).slice(0, 8) + ' ') + sec + 's' + (G.tk && G.tk.k === 'DEAD_HAND_DIRECT' ? ' · morto' : '');
+  if (tbl) { tbl.classList.add('ringon'); tbl.style.setProperty('--rp', Math.min(100, rem / total * 100).toFixed(1)); tbl.style.setProperty('--rc', col); tbl.setAttribute('data-sec', sec); }
+  if (deadline > lastDeadline + 1500 && lastDeadline) { tbl.classList.remove('renew'); void tbl.offsetWidth; tbl.classList.add('renew'); }
+  lastDeadline = deadline;
+  if (mine && sec <= 5 && sec > 0 && sec !== lastBeep) { lastBeep = sec; beep(); } else if (sec > 5) lastBeep = -1;
+}
+var actx = null;
+function beep(){
+  try { if (!window.AudioContext && !window.webkitAudioContext) return; actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') return;
+    var o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = .04; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + .08); } catch (e) {}
+}
+document.addEventListener('pointerdown', function(){ try { if (actx && actx.state === 'suspended') actx.resume(); else if (!actx && (window.AudioContext || window.webkitAudioContext)) actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }, { once: false });
+/* Avisos do cronômetro: morto direto e ocorrências de inatividade (só para o jogador afetado). */
+function timerNotices(){
+  if (local || !G || G.st !== 'play') return;
+  var me = seat(), k = (G.tk ? G.tk.k : '') + ':' + G.n + ':' + (G.ina ? G.ina.tot[me] : 0);
+  if (k === tkSeen) return; tkSeen = k;
+  if (G.turn === me && G.tk && G.tk.k === 'DEAD_HAND_DIRECT') toast('MORTO DIRETO! Você recebeu ' + Math.round(G.tk.ms / 1000) + ' segundos para trabalhar suas novas cartas.');
+  else if (G.ina && G.last && G.last.auto && G.last.p === me) {
+    var c = G.ina.cons[me];
+    if (c === 1) toast('Seu tempo terminou. O sistema concluiu automaticamente sua jogada.');
+    else if (c === 2) toast('Atenção: você está acumulando ocorrências de inatividade.');
+  }
+  if (G.ina && G.ina.cons[me] >= 3 && ov !== 'presence') { ov = 'presence'; }
 }
 tickT = setInterval(tick, 250);
 tablesT = setInterval(function(){ if (ready && connected && !P2P_MODE && !onS && !local && lobbyTab === 'mesas' && ws && ws.readyState === 1) send({ t:'tables' }); }, 4000);
@@ -2311,6 +2360,7 @@ function renderSheet(inTable){
   else if (ov === 'wallet') sheet = walletHTML();
   else if (ov === 'notifs') sheet = notifsHTML();
   else if (ov === 'confirm' && confirmData) sheet = confirmHTML();
+  else if (ov === 'presence') sheet = '<h2>Você ainda está aí?</h2><p>Seus últimos turnos foram concluídos automaticamente por falta de tempo. Confirme sua presença para continuar jogando; sem isso há risco de abandono da mesa.</p><div class="acts"><button class="btn pri" data-act="here">Estou aqui</button></div>';
   else if (ov === 'exit') sheet = '<h2>Encerrar a mesa?</h2><p>' + (local ? (bot ? 'A partida contra o robô termina.' : 'O treino termina.') : 'A partida termina para os dois jogadores.') + '</p><div class="acts"><button class="btn" data-act="closeov">Continuar jogando</button><button class="btn pri" data-act="close">Encerrar</button></div>';
   else if (inTable && ov === 'pzask') sheet = '<h2>Pedir pausa</h2><p>O outro jogador precisa aceitar. Escolha por quanto tempo.</p><div class="acts">' + [1,2,5,10].map(function(m){ return '<button class="btn pri" data-pzmin="' + m + '">' + m + ' min</button>'; }).join('') + '</div><div class="acts"><button class="btn" data-act="closeov">Voltar</button></div>';
   else if (inTable && !local && G.pz && G.pz.st === 'ask') sheet = G.pz.ok && G.pz.ok.indexOf(seat()) >= 0 ? '<h2>Pausa pedida</h2><p>Aguardando os outros aceitarem (' + G.pz.mins + ' min).</p><div class="acts">' + (G.pz.by === seat() ? '<button class="btn" data-act="pz-cancel">Cancelar pedido</button>' : '<button class="btn" data-act="pz-no">Recusar</button>') + '</div>' : '<h2>' + esc(pname(G.pz.by)) + ' pediu pausa</h2><p>Pausa de ' + G.pz.mins + ' min. O relógio da jogada para enquanto durar.</p><div class="acts"><button class="btn" data-act="pz-no">Recusar</button><button class="btn pri" data-act="pz-ok">Aceitar</button></div>';
@@ -2469,6 +2519,7 @@ document.addEventListener('click', function(ev){
     case 'link-copygame': copyText(lkGameCode(link.seed, B.rules(G), G.target || 0)); break;
     case 'rules': ov = 'rules'; render(); break;
     case 'exit': ov = 'exit'; render(); break;
+    case 'here': ov = null; play({ t: 'here' }); render(); break;
     case 'pz-ask': ov = 'pzask'; render(); break;
     case 'pz-ok': send({ t:'pz', op:'ok' }); break;
     case 'pz-no': send({ t:'pz', op:'no' }); break;
