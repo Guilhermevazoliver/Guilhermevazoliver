@@ -149,6 +149,9 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
   background:linear-gradient(0deg,rgba(0,0,0,.4),rgba(0,0,0,.14));border-top:1px solid var(--line)}
 .hrow{display:flex;justify-content:center;align-items:flex-end;padding-top:16px;min-height:calc(var(--cw)*1.4 + 18px)}
 .selpts{align-self:center;font:800 13px var(--body);color:#ffd36b;background:rgba(255,193,7,.14);border:1px solid rgba(255,193,7,.4);border-radius:999px;padding:4px 10px;white-space:nowrap}
+#bar .row{flex-wrap:wrap;justify-content:center}
+#hand .c.stg{box-shadow:0 0 0 2px #7bdcff,0 4px 10px rgba(0,0,0,.5);filter:brightness(.88)}
+.selpts.okp{color:#9dffc4;background:rgba(80,224,138,.16);border-color:rgba(80,224,138,.5)}
 #hand.man .c{touch-action:none;cursor:grab}
 #hand .c{cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
 #hand .c.deal{animation:dealIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*45ms)}
@@ -485,10 +488,10 @@ window.addEventListener('error', function (e) {
   function normRules(r) {
     if (typeof r === 'string') r = PRESETS[r] || PRESETS.stbl;
     r = r || PRESETS.stbl;
-    return { open: !!r.open, trinca: !!r.trinca, limpa: !!r.limpa, r500: r.r500 !== false, r1000: r.r1000 !== false, joker: r.joker !== false };
+    return { open: !!r.open, trinca: !!r.trinca, limpa: !!r.limpa, r500: r.r500 !== false, r1000: r.r1000 !== false, joker: r.joker !== false, vul: r.vul === true };
   }
   function presetOf(r) {
-    for (var k in PRESETS) if (PRESETS[k].open === r.open && PRESETS[k].trinca === r.trinca && PRESETS[k].limpa === r.limpa && r.r500 !== false && r.r1000 !== false && r.joker !== false) return k;
+    for (var k in PRESETS) if (PRESETS[k].open === r.open && PRESETS[k].trinca === r.trinca && PRESETS[k].limpa === r.limpa && r.r500 !== false && r.r1000 !== false && r.joker !== false && !r.vul) return k;
     return 'custom';
   }
   function rulesOf(G) { return G.rules || normRules(G.mode); }
@@ -501,12 +504,17 @@ window.addEventListener('error', function (e) {
   var TURN_MS = (root.process && root.process.env && +root.process.env.TURN_MS) || 30000;   // configurável no servidor (testes usam turnos curtos)
   var TM_OPTS = [15000, 20000, 30000, 45000, 60000];
   var DEAD_MS = (root.process && root.process.env && +root.process.env.DEAD_MS) || 60000;   // morto direto: prazo integral
+  /* Vulnerabilidade (regra opcional R.vul): equipe com 1.500+ pontos acumulados no início da rodada só faz a PRIMEIRA descida com 75+ pontos em cartas. */
+  var VUL_PTS = 1500, OPEN_PTS = 75;
+  function needOpen(G, tm) { return !!(rulesOf(G).vul && G.vul && G.vul[tm] && !G.melds[tm].length); }
+  function openErr(m) { return E('Equipe vulnerável: a primeira descida precisa de ' + OPEN_PTS + ' pontos em cartas. Faltam ' + (OPEN_PTS - m) + '.'); }
   function tmOf(G) { return TM_OPTS.indexOf(G.tm) >= 0 ? G.tm : TURN_MS; }
   function deal(G) {
     var d = shuffle(deck(rulesOf(G).joker), G.seed != null ? mkRng((G.seed + (G.round + 1) * 40503 + (G.gno || 0) * 7919) >>> 0) : null);
     G.hands = []; for (var h = 0; h < NP(G); h++) G.hands.push(d.splice(0, 11));
     G.mortos = [d.splice(0, 11), d.splice(0, 11)];
     G.stock = d; G.lixo = []; G.melds = [[], []]; G.took = [false, false];
+    G.vul = rulesOf(G).vul ? [G.totals[0] >= VUL_PTS, G.totals[1] >= VUL_PTS] : [false, false];
     G.round++; G.turn = G.starter; G.phase = 'draw'; G.st = 'play';
     G.last = null; G.fresh = []; G.res = null; G.n++; G.dl = Date.now() + tmOf(G); G.tk = { k: 'NORMAL', why: 'turno', ms: tmOf(G) }; G.ina = { cons: G.hands.map(function(){ return 0; }), tot: G.hands.map(function(){ return 0; }) }; G.aid = [];
     return G;
@@ -583,6 +591,7 @@ window.addEventListener('error', function (e) {
             if (ids.length < 2) throw E('Selecione 2 ou mais cartas da mão para formar jogo novo, ou escolha um jogo seu para completar.');
             m = analyze([top].concat(ids), allowSet);
             if (!m) throw E('Essas cartas não formam jogo com a carta do topo do lixo.' + noSet);
+            if (needOpen(G, tm) && sum([top].concat(ids)) < OPEN_PTS) throw openErr(sum([top].concat(ids)));
             take(ids); G.melds[tm].push(m.cards);
           } else throw E('Lixo fechado: a carta do topo precisa entrar em um jogo seu.');
           var rest = G.lixo.slice(0, -1); G.fresh = rest; hand.push.apply(hand, rest); G.lr = top;
@@ -593,7 +602,21 @@ window.addEventListener('error', function (e) {
         if (ids.length < 3) throw E('Um jogo precisa de pelo menos 3 cartas.');
         m = analyze(ids, allowSet);
         if (!m) throw E('Essas cartas não formam um jogo válido.' + noSet);
+        if (needOpen(G, tm) && sum(ids) < OPEN_PTS) throw openErr(sum(ids));
         take(ids); G.melds[tm].push(m.cards); G.last = { p: p, k: 'meld' }; settle(G, p, true); break;
+      case 'open': {
+        phase('play');
+        if (!needOpen(G, tm)) throw E('Sua equipe não precisa de descida de abertura: baixe os jogos normalmente.');
+        var gs = a.gs; if (!Array.isArray(gs) || !gs.length || gs.length > 8) throw E('Monte a descida com 1 a 8 jogos.');
+        var all = [], ms2 = [];
+        gs.forEach(function (g) {
+          if (!Array.isArray(g) || g.length < 3) throw E('Cada jogo precisa de pelo menos 3 cartas.');
+          var mm = analyze(g, allowSet); if (!mm) throw E('Uma das combinações não forma jogo válido.' + noSet); ms2.push(mm.cards); all = all.concat(g);
+        });
+        if (new Set(all).size !== all.length) throw E('Seleção inválida.');
+        if (sum(all) < OPEN_PTS) throw openErr(sum(all));
+        take(all); ms2.forEach(function (c) { G.melds[tm].push(c); }); G.last = { p: p, k: 'meld' }; settle(G, p, true); break;
+      }
       case 'add':
         phase('play');
         if (!ids.length || !G.melds[tm][a.meld]) throw E('Selecione as cartas e toque em um jogo seu.');
@@ -704,7 +727,7 @@ window.addEventListener('error', function (e) {
   function rematch(G) { G.totals = [0, 0]; G.round = 0; G.cano = [0, 0]; G.gno = (G.gno || 0) + 1; return deal(G); }
 
   root.Buraco = { rank: rank, suit: suit, pts: pts, validCard: validCard, deck: deck, analyze: analyze, bonus: bonus,
-    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, pause: pause, DEAD_MS: DEAD_MS, tmOf: tmOf, TM_OPTS: TM_OPTS, TURN_MS: TURN_MS, lixoFits: lixoFits,
+    canastra: canastra, tablePts: tablePts, newGame: newGame, deal: deal, act: act, auto: auto, pause: pause, DEAD_MS: DEAD_MS, needOpen: needOpen, OPEN_PTS: OPEN_PTS, VUL_PTS: VUL_PTS, tmOf: tmOf, TM_OPTS: TM_OPTS, TURN_MS: TURN_MS, lixoFits: lixoFits,
     canBater: canBater, mortoAvail: mortoAvail, teamOf: TM, nPlayers: NP, teamHand: teamHand, rematch: rematch, sum: sum,
     PRESETS: PRESETS, normRules: normRules, presetOf: presetOf, rules: rulesOf, lixoPlan: lixoPlan };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -755,10 +778,11 @@ function waitIce(p){
 function cleanNick(x){ var s = String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20); return s; }
 function cleanAct(a){
   if (!a || typeof a !== 'object') return null;
-  if (['draw', 'lixo', 'meld', 'add', 'discard', 'here'].indexOf(a.t) < 0) return null;
+  if (['draw', 'lixo', 'meld', 'add', 'discard', 'here', 'open'].indexOf(a.t) < 0) return null;
   var out = { t: a.t };
   if (typeof a.id === 'string' && /^[A-Za-z0-9_-]{4,24}$/.test(a.id)) out.id = a.id;
   if (a.ids !== undefined) { if (!Array.isArray(a.ids) || a.ids.length > 14 || !a.ids.every(B.validCard)) return null; out.ids = a.ids; }
+  if (a.gs !== undefined) { if (!Array.isArray(a.gs) || a.gs.length > 8 || !a.gs.every(function (g) { return Array.isArray(g) && g.length <= 14 && g.every(B.validCard); })) return null; out.gs = a.gs; }
   if (a.meld !== undefined) { if (!Number.isInteger(a.meld) || a.meld < 0 || a.meld > 40) return null; out.meld = a.meld; }
   return out;
 }
@@ -1336,7 +1360,7 @@ var G = null, onG = null, onS = null, LG = null;          // G = jogo exibido; o
 var local = false, localSeat = 0;
 var ws = null, connected = false, ready = false, retry = 0;
 var acct = null, left = null, free = 5;
-var sel = new Set(), pick = null, sortBy = 'suit', manualOrder = [], hbrk = {}, dragSup = 0, ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 30000, pzEnd = 0, pzSeen = '', toastT = null;
+var sel = new Set(), pick = null, stage = [], sortBy = 'suit', manualOrder = [], hbrk = {}, dragSup = 0, ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 30000, pzEnd = 0, pzSeen = '', toastT = null;
 var newCards = [], newFrom = '', curCw = 48, dealNow = false, roundKey = null, animN = null, prevTop = '', celebrated = '';
 var gateMode = 'signup', gateErr = '', gateBusy = false, gateReason = '', gateVals = { name:'', email:'' };
 var lastAction = null, blockedAction = null, forceSheet = false, lastSheet = '', lastSheetOv = null, lastLobby = '';
@@ -1395,7 +1419,7 @@ function toast(msg){
   var t = $('toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(function(){ t.hidden = true; }, 3800);
 }
-function ruleText(r){ return (r.open ? 'Lixo aberto' : 'Lixo fechado') + ' · ' + (r.trinca ? 'vale trinca' : 'sem trinca') + ' · ' + (r.limpa ? 'bate com canastra limpa' : 'bate com qualquer canastra') + (r.r500 === false ? ' · sem Ás-ao-Rei 500' : '') + (r.r1000 === false ? ' · sem Ás-ao-Ás 1000' : '') + (r.joker === false ? ' · sem joker' : ''); }
+function ruleText(r){ return (r.open ? 'Lixo aberto' : 'Lixo fechado') + ' · ' + (r.trinca ? 'vale trinca' : 'sem trinca') + ' · ' + (r.limpa ? 'bate com canastra limpa' : 'bate com qualquer canastra') + (r.r500 === false ? ' · sem Ás-ao-Rei 500' : '') + (r.r1000 === false ? ' · sem Ás-ao-Ás 1000' : '') + (r.joker === false ? ' · sem joker' : '') + (r.vul ? ' · vulnerável a 1.500: 1ª descida de 75' : ''); }
 function modeName(g){ var k = B.presetOf(B.rules(g)); return k === 'custom' ? 'Personalizado' : MODES[k].n; }
 function hueOf(s){ var h = 0; s = String(s); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
 
@@ -1462,7 +1486,7 @@ function layoutHand(){
     html += '<div class="hrow">';
     for (var i = a; i < b; i++) {
       var ml = i === a ? 0 : (step - cw) + (hasB && i === nNew ? GAP : 0) + (hbrk[ids[i]] ? 10 : 0);
-      var id = ids[i], cls = (sel.has(id) ? 'sel ' : '') + (nw.indexOf(id) >= 0 ? 'new ' : '') + (dealNow ? 'deal' : '');
+      var id = ids[i], cls = (stage.length && stageIds().indexOf(id) >= 0 ? 'stg ' : '') + (sel.has(id) ? 'sel ' : '') + (nw.indexOf(id) >= 0 ? 'new ' : '') + (dealNow ? 'deal' : '');
       html += cardHTML(id, cls, 'button', 'margin-left:' + ml.toFixed(1) + 'px;--i:' + (idx++));
     }
     html += '</div>';
@@ -1647,6 +1671,7 @@ function lkParseGame(txt){
 function lkStart(seed, rules, target, my){
   clearTimeout(botT); bot = null; local = true; localSeat = my;
   link = { my: my, seed: seed, seq: 0, acts: [], n0: 0, last: '' };
+  rules = Object.assign({}, B.normRules(rules), { vul: false });   // jogo por códigos não leva a vulnerabilidade
   var n = B.newGame(rules, target, 'L1'); n.p[1] = 'L2'; n.seed = seed; n.gid = 'K' + seed.toString(36); n.starter = 0;
   LG = B.deal(n); sel.clear(); newCards = []; ov = my === 0 ? 'linkstart' : 'linkio'; pick = null; celebrated = ''; roundKey = null; syncNew(LG); render();
 }
@@ -1705,6 +1730,8 @@ function play(a){
     catch (e) { if (e.rule) toast(e.message); else throw e; }
   } else { a.id = randHex(6) + (G ? G.n : 0); send({ t:'act', a:a }); }
 }
+function stageIds(){ return stage.reduce(function(a, g){ return a.concat(g); }, []); }
+function openNeed(){ return !!G && G.st === 'play' && B.needOpen && B.needOpen(G, TMo(seat())); }
 function myTurn(){ return !!G && G.st === 'play' && G.turn === seat() && ov !== 'pass' && (local || connected); }
 function tapMonte(){
   if (!myTurn()) return;
@@ -1764,6 +1791,7 @@ function setupHTML(){
   h += rrow('Bater com', 'limpa', [[true,'Canastra limpa'],[false,'Qualquer canastra']], r.limpa);
   h += rrow('Ás ao Rei (500)', 'r500', [[true,'Sim'],[false,'Não']], r.r500 !== false);
   h += rrow('Ás ao Ás (1000)', 'r1000', [[true,'Sim'],[false,'Não']], r.r1000 !== false);
+  h += rrow('Vulnerabilidade', 'vul', [[false,'Desligada'],[true,'1.500 pts → 1ª descida 75']], r.vul === true);
   h += rrow('Joker (além do 2)', 'joker', [[true,'Sim'],[false,'Não']], r.joker !== false);
   h += '<p class="rsum">' + (k === 'custom' ? 'Personalizado. ' : '') + esc(k === 'custom' ? ruleText(r) : MODES[k].d) + '</p>';
   h += '<div class="label">Partida</div><div class="seg">';
@@ -2131,6 +2159,13 @@ function actsHTML(turn){
   if (pick) return h + (pick.neu ? '<button class="btn pri" data-act="pick-new" id="btnPickNew">Novo jogo</button>' : '') + '<button class="btn" data-act="pick-cancel">Cancelar</button>';
   if (G.phase === 'draw') return h + '<button class="btn pri" data-act="draw" id="btnDraw">Comprar</button><button class="btn" data-act="lixo" id="btnLixo"' + (G.lixo.length ? '' : ' disabled') + '>Pegar lixo' + (G.lixo.length ? ' (' + G.lixo.length + ')' : '') + '</button>';
   if (sel.size) h += '<span class="selpts" id="selPts" title="Soma das cartas selecionadas">' + B.sum(Array.from(sel)) + ' pts</span>';
+  if (openNeed()) {
+    var stp = B.sum(stageIds()), tot = stp + B.sum(Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; }));
+    return h + '<span class="selpts' + (stp >= B.OPEN_PTS ? ' okp' : '') + '" id="openPts" title="Primeira descida: equipe vulnerável">Descida ' + stp + '/' + B.OPEN_PTS + (sel.size ? ' (+' + (tot - stp) + ')' : '') + '</span>' +
+      '<button class="btn" data-act="stage-add" id="btnStage"' + (sel.size >= 3 ? '' : ' disabled') + '>Juntar</button>' +
+      '<button class="btn pri" data-act="stage-go" id="btnOpen"' + (stp >= B.OPEN_PTS ? '' : ' disabled') + '>Confirmar</button>' +
+      (stage.length ? '<button class="btn sm" data-act="stage-clear">Limpar</button>' : '') + '<button class="btn" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
+  }
   return h + '<button class="btn" data-act="meld" id="btnMeld"' + (sel.size >= 3 ? '' : ' disabled') + '>Baixar</button><button class="btn pri" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
 }
 function renderTable(){
@@ -2138,6 +2173,7 @@ function renderTable(){
   var rk = G.gid + ':' + G.round, newRound = rk !== roundKey;
   if (newRound) { roundKey = rk; dealNow = !reduced; celebrated = ''; prevTop = ''; expM = {}; }
   var newState = G.n !== animN;
+  if (stage.length && (!turn || !openNeed() || stageIds().some(function(c){ return G.hands[me].indexOf(c) < 0; }))) stage = [];
   $('modeChip').textContent = (n4 ? '2x2 · ' : '') + modeName(G) + ' · ' + (R.open ? 'lixo aberto' : 'lixo fechado') + (G.target ? ' · até ' + G.target.toLocaleString('pt-BR') : '') + (!local && onS && onS.stake ? ' · ' + money(onS.stake) + ' → ' + money(onS.q.prize) : '');
   $('table').classList.toggle('n4', n4);
   var opSeats = [], i; for (i = 0; i < NP(); i++) if (TMo(i) !== mt) opSeats.push(i);
@@ -2145,9 +2181,9 @@ function renderTable(){
   var oppTurn = G.st === 'play' && opSeats.indexOf(G.turn) >= 0, oppCnt = opSeats.reduce(function(a, p){ return a + G.hands[p].length; }, 0);
   var oppName = n4 ? teamNames(ot) : pname(opSeats[0]) + (local && bot ? ' · ' + window.BuracoBot.level(botLevel).n : '');
   $('oppPlayer').className = 'player' + (oppTurn ? ' turn' : '');
-  $('oppPlayer').innerHTML = playerHTML(n4 ? 'Adversários: ' + oppName : oppName, (G.took[ot] ? 'pegaram o morto' : '') + (oppOn ? '' : (G.took[ot] ? ' · ' : '') + 'alguém sem conexão'), G.totals[ot], B.tablePts(G, ot), ['oppName','oppInfo','oppScore'], oppCnt);
+  $('oppPlayer').innerHTML = playerHTML(n4 ? 'Adversários: ' + oppName : oppName, (G.took[ot] ? 'pegaram o morto' : '') + (B.needOpen && B.needOpen(G, ot) ? (G.took[ot] ? ' · ' : '') + 'vulnerável' : '') + (oppOn ? '' : (G.took[ot] ? ' · ' : '') + 'alguém sem conexão'), G.totals[ot], B.tablePts(G, ot), ['oppName','oppInfo','oppScore'], oppCnt);
   $('mePlayer').className = 'player' + (turn ? ' turn' : '');
-  $('mePlayer').innerHTML = playerHTML(n4 ? 'Sua dupla: ' + teamNames(mt) : pname(me), G.hands[me].length + ' cartas' + (G.took[mt] ? ' · morto pego' : ''), G.totals[mt], B.tablePts(G, mt), ['myName','myInfo','myScore']);
+  $('mePlayer').innerHTML = playerHTML(n4 ? 'Sua dupla: ' + teamNames(mt) : pname(me), G.hands[me].length + ' cartas' + (G.took[mt] ? ' · morto pego' : '') + (B.needOpen && B.needOpen(G, mt) ? ' · VULNERÁVEL: 1ª descida de 75' : ''), G.totals[mt], B.tablePts(G, mt), ['myName','myInfo','myScore']);
   $('oppMelds').innerHTML = meldsHTML(ot, false);
   $('myMelds').innerHTML = meldsHTML(mt, true);
   if ($('seats')) $('seats').hidden = !n4;
@@ -2434,7 +2470,8 @@ document.addEventListener('click', function(ev){
   if ((el = t.closest('[data-pzmin]'))) { ov = null; send({ t:'pz', op:'ask', mins:+el.dataset.pzmin }); render(); return; }
   if ((el = t.closest('#hand .c'))) {
     if (!G || G.st !== 'play' || Date.now() < dragSup) return;
-    var id = el.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id);
+    var id = el.dataset.id; if (stageIds().indexOf(id) >= 0) return toast('Esta carta está na descida. Toque em Limpar para desfazer.');
+    if (sel.has(id)) sel.delete(id); else sel.add(id);
     pick = null; render(); return;
   }
   if ((el = t.closest('#myMelds [data-m]'))) {
@@ -2533,6 +2570,9 @@ document.addEventListener('click', function(ev){
     case 'pick-new': if (pick && pick.neu) { var pp = pick; pick = null; play({ t:'lixo', ids:pp.ids }); } break;
     case 'pick-cancel': pick = null; render(); break;
     case 'meld': play({ t:'meld', ids:[...sel] }); break;
+    case 'stage-add': if (sel.size >= 3) { stage.push(Array.from(sel)); sel.clear(); } render(); break;
+    case 'stage-clear': stage = []; render(); break;
+    case 'stage-go': play({ t:'open', gs: stage.map(function(g){ return g.slice(); }) }); break;
     case 'discard': play({ t:'discard', ids:[...sel] }); break;
     case 'gate-login': gateMode = 'login'; gateReason = 'Entre para jogar sem limite de partidas.'; gateErr = ''; blockedAction = null; ov = 'gate'; forceSheet = true; render(); break;
     case 'logout': send({ t:'logout', sess:sess }); sess = ''; sdel('buraco-sess'); break;
