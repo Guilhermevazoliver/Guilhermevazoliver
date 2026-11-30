@@ -84,7 +84,7 @@ label,.label{font-size:12px;color:var(--mute);font-weight:700;text-transform:upp
 
 /* ---------- Mesa ---------- */
 #table{height:100%;max-width:1180px;margin:0 auto;position:relative;display:grid;
-  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(0,1fr) auto auto;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,var(--ro,1fr)) auto minmax(0,var(--rm,1fr)) auto auto;
   grid-template-areas:"top" "opp" "mid" "me" "bar" "hand";padding-bottom:env(safe-area-inset-bottom)}
 #top{grid-area:top;display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(0,0,0,.28);border-bottom:1px solid var(--line)}
 #top .brand{font:800 15px var(--display);color:var(--brass)}
@@ -148,6 +148,8 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 #hand{display:flex;flex-direction:column;gap:2px;padding:6px 10px 12px;max-height:42dvh;max-height:42vh;overflow-y:auto;overflow-x:hidden;
   background:linear-gradient(0deg,rgba(0,0,0,.4),rgba(0,0,0,.14));border-top:1px solid var(--line)}
 .hrow{display:flex;justify-content:center;align-items:flex-end;padding-top:16px;min-height:calc(var(--cw)*1.4 + 18px)}
+.selpts{align-self:center;font:800 13px var(--body);color:#ffd36b;background:rgba(255,193,7,.14);border:1px solid rgba(255,193,7,.4);border-radius:999px;padding:4px 10px;white-space:nowrap}
+#hand.man .c{touch-action:none;cursor:grab}
 #hand .c{cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
 #hand .c.deal{animation:dealIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*45ms)}
 #hand .c.sel{transform:translateY(-15px);box-shadow:0 0 0 2px var(--brass),0 10px 16px rgba(0,0,0,.55)}
@@ -164,7 +166,7 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 
 /* ---------- Telas largas e deitadas ---------- */
 @media (min-width:720px) and (min-aspect-ratio:5/4){
-  #table{grid-template-columns:minmax(0,1fr) clamp(190px,23vw,290px);grid-template-rows:auto minmax(0,1fr) minmax(0,1fr) auto auto;
+  #table{grid-template-columns:minmax(0,1fr) clamp(190px,23vw,290px);grid-template-rows:auto minmax(0,var(--ro,1fr)) minmax(0,var(--rm,1fr)) auto auto;
     grid-template-areas:"top top" "opp mid" "me mid" "bar bar" "hand hand"}
   #mid{flex-direction:column;border-block:none;border-left:1px solid var(--line);padding:12px;gap:34px}
   #lixoWrap{flex-direction:column}
@@ -253,6 +255,43 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 .bigcode{font:800 44px/1.1 inherit;letter-spacing:.18em;text-align:center;padding:14px 8px;margin:8px 0;background:rgba(0,0,0,.35);border:2px dashed rgba(255,255,255,.3);border-radius:14px;user-select:all;-webkit-user-select:all}
 .bigcode.sm{font-size:17px;letter-spacing:.05em;word-break:break-all;line-height:1.3}
 .codein{text-transform:uppercase;letter-spacing:.2em;text-align:center;font-weight:700}
+
+/* ---------- Jogos em colunas (otimização visual da mesa) ---------- */
+.melds.cols{display:grid;grid-template-columns:repeat(auto-fill,var(--colw,56px));justify-content:start;align-content:start;align-items:start;gap:6px;padding:3px;overflow-x:hidden;overflow-y:hidden;flex-wrap:nowrap}
+.melds.cols.scrolls{overflow-y:auto}
+.melds.cols .hint{grid-column:1/-1}
+.melds.cols .meld{display:flex;flex-direction:column;align-items:center;padding:2px 3px 5px;margin:0;border-radius:9px;background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.12);position:relative;min-width:0;cursor:default;color:inherit;font:inherit}
+.melds.cols .meld.big{cursor:pointer}
+.melds.cols .meld .mh{display:flex;gap:3px;align-items:center;justify-content:center;height:16px;max-width:100%;margin-bottom:2px}
+.melds.cols .meld .tag{margin:0;font-size:8.5px;letter-spacing:.02em;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.1}
+.melds.cols .meld .tag.inc{background:transparent;color:var(--mute);border:1px dashed rgba(255,255,255,.28);box-shadow:none}
+.melds.cols .meld .tag.suja{background:#b9803f;color:#1f1206;box-shadow:none}
+.melds.cols .meld .tag.c500{background:linear-gradient(135deg,#ffe9a6,#e6a93b);color:#2a1d02;box-shadow:0 0 8px rgba(246,211,127,.7)}
+.melds.cols .meld .wdot{color:#ffd36b;font-size:11px;line-height:1;text-shadow:0 0 4px rgba(255,180,0,.8)}
+.meld.k-inc{border-style:dashed;border-color:rgba(255,255,255,.18)}
+.meld.k-suja{border-color:rgba(185,128,63,.8)}
+.meld.k-limpa{border-color:var(--brass);box-shadow:0 0 0 1px rgba(230,176,74,.35)}
+.meld.k-c500{border-color:#ffd36b;box-shadow:0 0 0 2px rgba(255,211,107,.55),0 0 12px rgba(255,211,107,.35)}
+.meld.k-real{border-color:transparent;background:linear-gradient(rgba(14,32,26,.92),rgba(14,32,26,.92)) padding-box,linear-gradient(120deg,#ffd36b,#ff8fb1,#8fd5ff,#9dffb5) border-box;box-shadow:0 0 14px rgba(255,255,255,.35);border:2px solid transparent}
+.melds.cols .meld.tap{border-color:var(--brass);background:rgba(230,176,74,.2);box-shadow:0 0 0 2px rgba(230,176,74,.55);animation:pulse 1.1s ease-in-out infinite;cursor:pointer}
+.mstack{display:flex;flex-direction:column;align-items:center}
+.mstack .c{--w:var(--kw,34px);font-size:calc(var(--kw,34px)*.42);margin:0}
+.mstack .c + .c{margin-top:calc(var(--st,18px) - var(--kw,34px)*1.4)}
+.mstack .c .tl{flex-direction:row;align-items:baseline;gap:1px;left:7%;top:3%}
+.mstack .c.wild{box-shadow:0 0 0 2px #ff9d2e,0 2px 6px rgba(0,0,0,.5);background:linear-gradient(165deg,#fff3c9,#ffdf8a)}
+.mstack .c.wild::after{content:"★";position:absolute;right:5%;top:2%;font-size:.8em;color:#d96b00}
+.mtile{width:100%;min-height:var(--th,52px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;text-align:center;line-height:1.05;border-radius:7px;background:linear-gradient(165deg,#fffef9,#f1e9d4);color:var(--ink);padding:3px 2px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.mtile .tg{font-size:20px;line-height:1;font-weight:800}.mtile .tg.red{color:var(--red)}
+.mtile .rg{font:800 12px var(--display)}
+.mtile .ct{font:700 9.5px var(--body);color:#5a5340}
+.melds.cols .meld .mh .tag{overflow:visible;text-overflow:clip;max-width:none;padding:1px 5px}.melds.cols .meld .mh .wdot{margin-left:-1px}
+.mtile .pt{font:800 10px var(--body);color:#8a5d00}
+.mtile .wd{font:800 8.5px var(--body);color:#b85600;margin-top:1px}
+@media (max-height:520px) and (min-aspect-ratio:5/4){
+  #table{grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr) clamp(120px,16vw,160px);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"top top top" "opp me mid" "bar bar bar" "hand hand hand"}
+  #mid{gap:10px;padding:6px}
+  #opp,#me{border-right:1px solid var(--line)}
+}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -1274,7 +1313,7 @@ var G = null, onG = null, onS = null, LG = null;          // G = jogo exibido; o
 var local = false, localSeat = 0;
 var ws = null, connected = false, ready = false, retry = 0;
 var acct = null, left = null, free = 5;
-var sel = new Set(), pick = null, sortBy = 'suit', ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 20000, pzEnd = 0, pzSeen = '', toastT = null;
+var sel = new Set(), pick = null, sortBy = 'suit', manualOrder = [], hbrk = {}, dragSup = 0, ov = null, cfgRules = clone(B.PRESETS.stbl), cfgTarget = 0, cfgTime = 20000, pzEnd = 0, pzSeen = '', toastT = null;
 var newCards = [], newFrom = '', curCw = 48, dealNow = false, roundKey = null, animN = null, prevTop = '', celebrated = '';
 var gateMode = 'signup', gateErr = '', gateBusy = false, gateReason = '', gateVals = { name:'', email:'' };
 var lastAction = null, blockedAction = null, forceSheet = false, lastSheet = '', lastSheetOv = null, lastLobby = '';
@@ -1346,13 +1385,45 @@ function sizeCards(){
   var st = document.documentElement.style;
   st.setProperty('--cw', cw + 'px'); st.setProperty('--mw', Math.round(cw * 1.05) + 'px');
 }
-function sortHand(h){
-  var si = { S:0, H:1, D:2, C:3, J:9 };
-  return h.slice().sort(function(a, b){
-    var ra = B.rank(a) || 99, rb = B.rank(b) || 99, sa = si[B.suit(a)], sb = si[B.suit(b)];
-    return sortBy === 'suit' ? (sa - sb) || (ra - rb) : (ra - rb) || (sa - sb);
-  });
+var SUITI = { S:0, H:1, D:2, C:3, J:9 };
+function bySuit(h){
+  return h.slice().sort(function(a, b){ var ra = B.rank(a) || 99, rb = B.rank(b) || 99; return (SUITI[B.suit(a)] - SUITI[B.suit(b)]) || (ra - rb); });
 }
+/* Modo "sequências": agrupa cartas do mesmo naipe em corridas possíveis (Ás baixo ou alto), depois trincas por valor, depois sobras. Só organiza a vista. */
+function seqOrder(h){
+  var groups = [], rest = [], jk = [], su, i, bySu = { S:[], H:[], D:[], C:[] };
+  h.forEach(function(c){ if (B.rank(c) === 0) jk.push(c); else bySu[B.suit(c)].push(c); });
+  ['S','H','D','C'].forEach(function(su){
+    var cs = bySu[su].slice().sort(function(a, b){ return B.rank(a) - B.rank(b); }), seen = {}, prim = [];
+    cs.forEach(function(c){ var r = B.rank(c); if (seen[r]) rest.push(c); else { seen[r] = 1; prim.push(c); } });
+    var runs = [], cur = [];
+    prim.forEach(function(c){ var r = B.rank(c); if (cur.length && B.rank(cur[cur.length - 1]) === r - 1) cur.push(c); else { if (cur.length) runs.push(cur); cur = [c]; } });
+    if (cur.length) runs.push(cur);
+    var ace = null;
+    runs.forEach(function(r){ if (r.length === 1 && B.rank(r[0]) === 1) ace = r; });
+    if (ace && runs.length > 1) { var last = runs[runs.length - 1]; if (last !== ace && B.rank(last[last.length - 1]) === 13) { last.push(ace[0]); runs.splice(runs.indexOf(ace), 1); } }
+    runs.forEach(function(r){ if (r.length >= 2) groups.push(r); else rest.push(r[0]); });
+  });
+  var byR = {}; rest.forEach(function(c){ (byR[B.rank(c)] = byR[B.rank(c)] || []).push(c); });
+  var singles = [];
+  Object.keys(byR).map(Number).sort(function(a, b){ return a - b; }).forEach(function(r){ if (byR[r].length >= 2) groups.push(byR[r]); else singles.push(byR[r][0]); });
+  if (singles.length) groups.push(bySuit(singles));
+  if (jk.length) groups.push(jk);
+  var ids = [], brk = {};
+  groups.forEach(function(g, gi){ g.forEach(function(c, ci){ if (gi && !ci) brk[c] = 1; ids.push(c); }); });
+  return { ids: ids, brk: brk };
+}
+function sortHand(h){
+  hbrk = {};
+  if (sortBy === 'seq') { var r = seqOrder(h); hbrk = r.brk; return r.ids; }
+  if (sortBy === 'manual') {
+    manualOrder = manualOrder.filter(function(c){ return h.indexOf(c) >= 0; });
+    var miss = bySuit(h.filter(function(c){ return manualOrder.indexOf(c) < 0; }));
+    manualOrder = manualOrder.concat(miss); return manualOrder.slice();
+  }
+  return bySuit(h);
+}
+var SORTN = { suit:'Naipe', seq:'Sequências', manual:'Manual' };
 function layoutHand(){
   var el = $('hand');
   if (ov === 'pass') { el.innerHTML = ''; return; }
@@ -1363,17 +1434,57 @@ function layoutHand(){
   var html = '', a, idx = 0;
   for (a = 0; a < n; a += base) {
     var b = Math.min(n, a + base), c = b - a, hasB = nNew > 0 && a < nNew && b > nNew;
-    var step = c > 1 ? Math.min(cw * .74, (avail - cw - (hasB ? GAP : 0)) / (c - 1)) : 0;
+    var nb = 0; for (var q = a + 1; q < b; q++) if (hbrk[ids[q]]) nb++;
+    var step = c > 1 ? Math.min(cw * .74, (avail - cw - (hasB ? GAP : 0) - nb * 10) / (c - 1)) : 0;
     html += '<div class="hrow">';
     for (var i = a; i < b; i++) {
-      var ml = i === a ? 0 : (step - cw) + (hasB && i === nNew ? GAP : 0);
+      var ml = i === a ? 0 : (step - cw) + (hasB && i === nNew ? GAP : 0) + (hbrk[ids[i]] ? 10 : 0);
       var id = ids[i], cls = (sel.has(id) ? 'sel ' : '') + (nw.indexOf(id) >= 0 ? 'new ' : '') + (dealNow ? 'deal' : '');
       html += cardHTML(id, cls, 'button', 'margin-left:' + ml.toFixed(1) + 'px;--i:' + (idx++));
     }
     html += '</div>';
   }
+  el.classList.toggle('man', sortBy === 'manual');
   el.innerHTML = html;
 }
+
+/* Modo manual: arrastar cartas da mão (mouse ou toque) para reordenar. Só muda a vista local. */
+(function(){
+  var d = null;
+  function targetIdx(x, y, did){
+    var cs = [].slice.call(document.querySelectorAll('#hand .c')).filter(function(c){ return c.dataset.id !== did; }), best = -1, bd = 1e9, after = false;
+    cs.forEach(function(c, i){ var r = c.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, dd = Math.abs(x - cx) + Math.abs(y - cy) * 3; if (dd < bd) { bd = dd; best = i; after = x > cx; } });
+    return { ids: cs.map(function(c){ return c.dataset.id; }), i: best, after: after };
+  }
+  document.addEventListener('pointerdown', function(e){
+    if (sortBy !== 'manual' || e.button) return;
+    var el = e.target.closest && e.target.closest('#hand .c'); if (!el) return;
+    d = { id: el.dataset.id, el: el, x: e.clientX, y: e.clientY, on: false, g: null };
+  });
+  document.addEventListener('pointermove', function(e){
+    if (!d) return;
+    if (!d.on) {
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 9) return;
+      d.on = true; var r = d.el.getBoundingClientRect(), g = d.el.cloneNode(true);
+      g.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;margin:0;z-index:50;pointer-events:none;transform:scale(1.08);opacity:.92;box-shadow:0 12px 24px rgba(0,0,0,.6)';
+      document.body.appendChild(g); d.g = g; d.ox = e.clientX - r.left; d.oy = e.clientY - r.top; d.el.style.opacity = '.3';
+    }
+    d.g.style.left = (e.clientX - d.ox) + 'px'; d.g.style.top = (e.clientY - d.oy) + 'px';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  function end(e, cancel){
+    if (!d) return; var x = d;
+    d = null; if (!x.on) return;
+    if (x.g && x.g.parentNode) x.g.parentNode.removeChild(x.g);
+    dragSup = Date.now() + 350;
+    if (cancel) { render(); return; }
+    var t = targetIdx(e.clientX, e.clientY, x.id), arr = t.ids.slice();
+    if (t.i < 0) { render(); return; }
+    arr.splice(t.i + (t.after ? 1 : 0), 0, x.id); manualOrder = arr; render();
+  }
+  document.addEventListener('pointerup', function(e){ end(e, false); });
+  document.addEventListener('pointercancel', function(e){ end(e, true); });
+})();
 /* ---------- Conexão ---------- */
 function send(m){
   if (P2P_MODE) { try { window.P2P.send(m); return true; } catch (e) { toast('Sem conexão com o outro celular.'); return false; } }
@@ -1487,7 +1598,8 @@ function startBot(){
   clearTimeout(botT);
   local = true; localSeat = 0; bot = window.BuracoBot.create(botLevel);
   var n = B.newGame(cfgRules, cfgTarget, 'L1'); n.p[1] = 'BOT'; n.starter = Math.random() < .5 ? 0 : 1;
-  LG = B.deal(n); sel.clear(); newCards = []; ov = null; pick = null; celebrated = ''; roundKey = null;
+  LG = B.deal(n); if (typeof window.__DEMO === 'function') LG = window.__DEMO(LG, B);   // gancho só para testes visuais
+  sel.clear(); newCards = []; ov = null; pick = null; celebrated = ''; roundKey = null;
   bot.observe(LG, 1); syncNew(LG); render(); botLoop();
 }
 
@@ -1593,6 +1705,7 @@ function tapLixo(){
   else if (plan.neu || plan.ext.length > 1) { pick = { neu:plan.neu, ext:plan.ext, ids:ids }; render(); toast(plan.neu ? 'Escolha: jogo novo ou completar um jogo seu.' : 'Toque no jogo que essas cartas completam.'); }
   else toast('Essas cartas não formam jogo com a carta do topo do lixo.');
 }
+function seatTeamKey(i){ return TMo(seat()) + ':' + i; }
 function tapMeld(i){
   if (!myTurn()) return;
   if (pick) { if (pick.ext.indexOf(i) < 0) { toast('Essas cartas não entram nesse jogo.'); return; } var p = pick; pick = null; play({ t:'lixo', meld:i, ids:p.ids }); return; }
@@ -1891,19 +2004,75 @@ function playerHTML(name, info, score, mesa, ids, cnt){
     (cnt != null ? '<span class="cnt" id="oppBadge" title="Cartas na mão do adversário"><span class="c back"></span>' + cnt + '</span>' : '') +
     '<div class="pts"><span id="' + ids[2] + '">' + score + '</span><small>mesa ' + mesa + '</small></div>';
 }
+/* ---------- Jogos baixados: colunas verticais, sobreposição adaptável e canastras compactáveis (só visual) ---------- */
+var expM = {};                                   // jogos expandidos pelo jogador (chave "equipe:índice"); a compactação não altera o estado do jogo
+function rkLabel(id){ var r = B.rank(id); return r === 0 ? '★' : id[0] === 'T' ? '10' : id[0]; }
+function meldInfo(m){
+  var a = B.analyze(m, true), R = B.rules(G), len = m.length, tag = a ? B.canastra(a, R) : '', pts = a ? B.bonus(a, R) : 0;
+  var k = len < 7 ? 'inc' : tag === 'Real' ? 'real' : tag === '500' ? 'c500' : tag === 'Limpa' ? 'limpa' : 'suja';
+  return { a: a, tag: tag, pts: pts, k: k, len: len, wild: a && a.wild || '', set: !!(a && a.type === 'set') };
+}
+function canAddTo(team, i){
+  try { return !!B.analyze(G.melds[team][i].concat(Array.from(sel)), B.rules(G).trinca); } catch (e) { return true; }
+}
 function meldsHTML(p, mine){
   var ms = G.melds[p], h = '';
   if (!ms.length) return '<span class="hint">' + (mine ? 'Seus jogos baixados aparecem aqui.' : 'Nenhum jogo baixado.') + '</span>';
   var canTap = mine && myTurn();
   ms.forEach(function(m, i){
-    var a = B.analyze(m, true), tag = B.canastra(a, B.rules(G)), cls = tag === 'Limpa' ? 'limpa' : (tag === 'Real' || tag === '500') ? 'real' : '';
-    var tap = canTap && (pick ? pick.ext.indexOf(i) >= 0 : G.phase === 'play' && sel.size > 0);
-    h += (mine ? '<button type="button" data-m="' + i + '" ' : '<div ') + 'class="meld' + (tap ? ' tap' : '') + '">';
-    m.forEach(function(c){ h += cardHTML(c, 'mini' + (a && a.wild === c ? ' wild' : '')); });
-    if (tag) h += '<span class="tag ' + cls + '">' + (tag === '500' ? 'De 500' : tag) + '</span>';
-    h += mine ? '</button>' : '</div>';
+    var I = meldInfo(m), compact = I.len >= 7 && !expM[p + ':' + i];
+    var tap = canTap && (pick ? pick.ext.indexOf(i) >= 0 : G.phase === 'play' && sel.size > 0 && canAddTo(p, i));
+    var names = { inc: I.len + '/7', suja: 'Suja', limpa: 'Limpa', c500: '500', real: 'Real' };
+    var title = I.k === 'inc' ? 'Jogo incompleto: ' + I.len + ' cartas' : 'Canastra ' + (I.tag === '500' ? 'de 500' : I.tag.toLowerCase()) + ', ' + I.len + ' cartas, +' + I.pts + ' pontos' + (I.wild ? ', com curinga' : '');
+    h += '<div ' + (mine ? 'role="button" tabindex="0" data-m="' + i + '" ' : 'data-o="' + i + '" ') + 'data-len="' + I.len + '" title="' + esc(title) + '" class="meld k-' + I.k + (compact ? ' compact' : '') + (I.len >= 7 ? ' big' : '') + (tap ? ' tap' : '') + '">';
+    h += '<span class="mh"><span class="tag ' + I.k + '">' + names[I.k] + '</span>' + (I.wild ? '<span class="wdot" title="Curinga artificial">★</span>' : '') + '</span>';
+    if (compact) {
+      var first = m[0], last = m[m.length - 1], red = I.set ? false : isRed(first);
+      h += '<span class="mtile">' + (I.set ? '' : '<span class="tg ' + (red ? 'red' : '') + '">' + GLYPH[B.suit(first)] + '</span>') +
+        '<span class="rg">' + (I.set ? rkLabel(first) + ' × ' + I.len : rkLabel(first) + '–' + rkLabel(last)) + '</span><span class="ct">' + I.len + ' cartas</span>' + (I.wild ? '<span class="wd">★ curinga</span>' : '') + '</span>';
+    } else {
+      h += '<span class="mstack">';
+      m.forEach(function(c){ h += cardHTML(c, 'mini' + (I.wild === c ? ' wild' : '')); });
+      h += '</span>';
+    }
+    h += '</div>';
   });
   return h;
+}
+function melNeed(el, kw){
+  var ms = el.querySelectorAll('.meld'), n = ms.length; if (!n) return 30;
+  var W = el.clientWidth - 6, gap = 6, anyComp = !!el.querySelector('.compact'), ch = kw * 1.4, colW = Math.max(kw + 10, anyComp ? 56 : 0);
+  var cols = Math.max(1, Math.floor((W + gap) / (colW + gap))), rows = Math.ceil(n / cols), minStep = Math.max(9, kw * .5), th = Math.max(44, ch * .9), need = 0;
+  [].forEach.call(ms, function(m){ var len = +m.dataset.len, comp = m.classList.contains('compact'); need = Math.max(need, 27 + (comp ? th : ch + (len - 1) * minStep)); });
+  return rows * need + (rows - 1) * gap + 6;
+}
+/* Reparte a altura entre as áreas de jogos (minha e do adversário) conforme o que cada uma precisa. */
+function balanceZones(){
+  var t = $('table'), st = t.style;
+  if ($('opp').offsetLeft !== $('me').offsetLeft) { st.removeProperty('--ro'); st.removeProperty('--rm'); return; }
+  var kw = Math.max(26, Math.round(curCw * .62));
+  st.setProperty('--ro', ((melNeed($('oppMelds'), kw) + 50) / 100).toFixed(2) + 'fr'); st.setProperty('--rm', ((melNeed($('myMelds'), kw) + 50) / 100).toFixed(2) + 'fr');
+}
+/* Ajusta largura das cartas, número de colunas e sobreposição para caber sem rolar, sem esconder número e naipe. */
+function fitMelds(el){
+  if (!el) return;
+  var ms = el.querySelectorAll('.meld'), n = ms.length; el.classList.add('cols');
+  if (!n) return;
+  var W = el.clientWidth - 6, H = el.clientHeight - 6, gap = 6, hh = 17, anyComp = !!el.querySelector('.compact');
+  var info = [].map.call(ms, function(m){ return { len: +m.dataset.len, comp: m.classList.contains('compact') }; });
+  var kwMax = Math.max(30, Math.round(curCw * .82)), kwMin = 15, kw, fit = null, tall = 1;
+  info.forEach(function(x){ if (!x.comp) tall = Math.max(tall, x.len); });
+  for (kw = kwMax; kw >= kwMin; kw -= 2) {
+    var ch = kw * 1.4, colW = Math.max(kw + 10, anyComp ? 50 : 0), cols = Math.max(1, Math.floor((W + gap) / (colW + gap))), rows = Math.ceil(n / cols);
+    var rowH = (H - (rows - 1) * gap) / rows, minStep = Math.max(9, kw * .5), th = Math.max(44, ch * .9), need = 0;
+    info.forEach(function(x){ need = Math.max(need, hh + 8 + (x.comp ? th : ch + (x.len - 1) * minStep)); });
+    if (need <= rowH) { fit = { kw: kw, colW: colW, rowH: rowH, ch: ch, minStep: minStep, th: th }; break; }
+  }
+  var scroll = !fit;
+  if (!fit) { kw = kwMin; var c2 = kw * 1.4; fit = { kw: kw, colW: Math.max(kw + 10, anyComp ? 50 : 0), rowH: 0, ch: c2, minStep: Math.max(9, kw * .5), th: Math.max(44, c2 * .9) }; }
+  var step = tall > 1 && fit.rowH ? Math.max(fit.minStep, Math.min(fit.kw * .95, (fit.rowH - hh - 8 - fit.ch) / (tall - 1))) : (tall > 1 ? fit.minStep : fit.kw * .6);
+  var st = el.style; st.setProperty('--kw', fit.kw + 'px'); st.setProperty('--st', step.toFixed(1) + 'px'); st.setProperty('--colw', fit.colW + 'px'); st.setProperty('--th', fit.th.toFixed(0) + 'px');
+  el.classList.toggle('scrolls', scroll);
 }
 function lastHTML(){
   var l = G.last; if (!l) return '';
@@ -1934,16 +2103,17 @@ function statusHTML(turn){
   return (newText() || '') + 'Selecione cartas para baixar ou descarte uma para passar a vez.';
 }
 function actsHTML(turn){
-  var h = '<button class="btn sm" data-act="sort" id="btnSort">' + (sortBy === 'suit' ? 'Por valor' : 'Por naipe') + '</button>' + (link ? '<button class="btn sm" data-act="link-open">Códigos</button>' : '') + (!local && !link && G.st === 'play' && (!G.pz || G.pz.st === 'no') ? '<button class="btn sm" data-act="pz-ask">Pausa</button>' : '');
+  var h = '<button class="btn sm" data-act="sort" id="btnSort">' + 'Mão: ' + SORTN[sortBy] + '</button>' + (link ? '<button class="btn sm" data-act="link-open">Códigos</button>' : '') + (!local && !link && G.st === 'play' && (!G.pz || G.pz.st === 'no') ? '<button class="btn sm" data-act="pz-ask">Pausa</button>' : '');
   if (!turn) return h;
   if (pick) return h + (pick.neu ? '<button class="btn pri" data-act="pick-new" id="btnPickNew">Novo jogo</button>' : '') + '<button class="btn" data-act="pick-cancel">Cancelar</button>';
   if (G.phase === 'draw') return h + '<button class="btn pri" data-act="draw" id="btnDraw">Comprar</button><button class="btn" data-act="lixo" id="btnLixo"' + (G.lixo.length ? '' : ' disabled') + '>Pegar lixo' + (G.lixo.length ? ' (' + G.lixo.length + ')' : '') + '</button>';
+  if (sel.size) h += '<span class="selpts" id="selPts" title="Soma das cartas selecionadas">' + B.sum(Array.from(sel)) + ' pts</span>';
   return h + '<button class="btn" data-act="meld" id="btnMeld"' + (sel.size >= 3 ? '' : ' disabled') + '>Baixar</button><button class="btn pri" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
 }
 function renderTable(){
   var me = seat(), n4 = NP() === 4, mt = TMo(me), ot = 1 - mt, turn = myTurn(), R = B.rules(G);
   var rk = G.gid + ':' + G.round, newRound = rk !== roundKey;
-  if (newRound) { roundKey = rk; dealNow = !reduced; celebrated = ''; prevTop = ''; }
+  if (newRound) { roundKey = rk; dealNow = !reduced; celebrated = ''; prevTop = ''; expM = {}; }
   var newState = G.n !== animN;
   $('modeChip').textContent = (n4 ? '2x2 · ' : '') + modeName(G) + ' · ' + (R.open ? 'lixo aberto' : 'lixo fechado') + (G.target ? ' · até ' + G.target.toLocaleString('pt-BR') : '') + (!local && onS && onS.stake ? ' · ' + money(onS.stake) + ' → ' + money(onS.q.prize) : '');
   $('table').classList.toggle('n4', n4);
@@ -1984,6 +2154,8 @@ function renderTable(){
   $('bar').classList.toggle('turn', turn);
   $('acts').innerHTML = actsHTML(turn);
   layoutHand();
+  $('oppMelds').classList.add('cols'); $('myMelds').classList.add('cols'); balanceZones();
+  fitMelds($('oppMelds')); fitMelds($('myMelds'));
   dealNow = false;
   tick();
   if (newState) { animN = G.n; if (!newRound) flights(); }
@@ -2211,11 +2383,16 @@ document.addEventListener('click', function(ev){
   if ((el = t.closest('[data-time]'))) { cfgTime = +el.dataset.time; render(); return; }
   if ((el = t.closest('[data-pzmin]'))) { ov = null; send({ t:'pz', op:'ask', mins:+el.dataset.pzmin }); render(); return; }
   if ((el = t.closest('#hand .c'))) {
-    if (!G || G.st !== 'play') return;
+    if (!G || G.st !== 'play' || Date.now() < dragSup) return;
     var id = el.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id);
     pick = null; render(); return;
   }
-  if ((el = t.closest('#myMelds [data-m]'))) { tapMeld(+el.dataset.m); return; }
+  if ((el = t.closest('#myMelds [data-m]'))) {
+    var mi = +el.dataset.m;
+    if (el.classList.contains('big') && !sel.size && !pick) { var k = seatTeamKey(mi); expM[k] = !expM[k]; render(); return; }
+    tapMeld(mi); return;
+  }
+  if ((el = t.closest('#oppMelds [data-o]'))) { if (el.classList.contains('big')) { var ko = (1 - TMo(seat())) + ':' + el.dataset.o; expM[ko] = !expM[ko]; render(); } return; }
   if (t.closest('#monte')) { tapMonte(); return; }
   if (t.closest('#lixo')) { tapLixo(); return; }
   el = t.closest('[data-act]'); if (!el) return;
@@ -2299,7 +2476,7 @@ document.addEventListener('click', function(ev){
     case 'pz-resume': send({ t:'pz', op:'resume' }); break;
     case 'closeov': ov = null; gateBusy = false; render(); break;
     case 'show': if (link) break; localSeat = G.turn; ov = null; syncNew(G); render(); break;
-    case 'sort': sortBy = sortBy === 'suit' ? 'rank' : 'suit'; render(); break;
+    case 'sort': if (sortBy === 'suit') sortBy = 'seq'; else if (sortBy === 'seq') { manualOrder = G && G.hands && G.hands[seat()] ? sortHand(G.hands[seat()]).slice() : []; sortBy = 'manual'; } else sortBy = 'suit'; render(); break;
     case 'draw': tapMonte(); break;
     case 'lixo': tapLixo(); break;
     case 'pick-new': if (pick && pick.neu) { var pp = pick; pick = null; play({ t:'lixo', ids:pp.ids }); } break;
