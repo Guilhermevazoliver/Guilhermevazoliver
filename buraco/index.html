@@ -156,6 +156,8 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 #hand .c{transform:translateY(var(--dy,0px)) rotate(var(--rot,0deg));transform-origin:50% 130%}
 #hand .c.sel{transform:translateY(calc(var(--dy,0px) - 16px)) rotate(var(--rot,0deg))}
 .hrow{padding-bottom:calc(var(--cw)*.2)}
+.resume{display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:12px;border-radius:12px;border:1px solid rgba(230,176,74,.5);background:rgba(230,176,74,.12)}
+.resume span{font-size:13px;color:var(--mute)}
 #hand.man .c{touch-action:none;cursor:grab}
 #hand .c{cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
 #hand .c.deal{animation:dealIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*45ms)}
@@ -823,7 +825,12 @@ var autoT = setInterval(function(){
   try { H.G = B.auto(G, G.turn); if (H.G === G) G.dl = Date.now() + 5000; } catch (e) { G.dl = Date.now() + 5000; }
   pushAll();
 }, 1000);
-function pushAll(){ if (H && H.G.hands) { reply(0, view(0)); reply(1, view(1)); } }
+var RKEY = 'buraco-resume', RMAX = 8 * 3600 * 1000;
+function rsave(o){ try { o.t = Date.now(); localStorage.setItem(RKEY, JSON.stringify(o)); } catch (e) {} }
+function rload(){ try { var o = JSON.parse(localStorage.getItem(RKEY) || 'null'); if (!o || !o.code || Date.now() - o.t > RMAX) return null; return o; } catch (e) { return null; } }
+function rclear(){ try { localStorage.removeItem(RKEY); } catch (e) {} }
+function hsave(){ if (role === 'host' && H && H.G && H.G.hands && H.code) { if (H.G.st === 'over') return rclear(); rsave({ role: 'host', code: H.code, gid: H.gid || null, G: H.G, names: H.names }); } }
+function pushAll(){ if (H && H.G.hands) { hsave(); reply(0, view(0)); reply(1, view(1)); } }
 function teardown(){
   clearTimeout(timer);
   try { if (ch) { ch.onclose = null; ch.close(); } } catch (e) {}
@@ -852,6 +859,7 @@ function hostHandle(seat, m){
     case 'next': if (G.st === 'end') { B.deal(G); pushAll(); } break;
     case 'rematch': if (G.st === 'over') { B.rematch(G); pushAll(); } break;
     case 'leave':
+      rclear();
       if (seat === 0) { reply(1, { t: 'left', why: 'O anfitrião encerrou a mesa.' }); teardown(); cb.msg({ t: 'left' }); }
       else { teardown(); cb.msg({ t: 'left', why: 'O adversário saiu da mesa.' }); }
       break;
@@ -876,7 +884,7 @@ function wire(c){
   };
   c.onmessage = function(ev){
     var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (role === 'host') hostHandle(1, m); else cb.msg(m);
+    if (role === 'host') hostHandle(1, m); else { if (m && (m.t === 'left' || (m.t === 'room' && m.g && m.g.st === 'over'))) rclear(); cb.msg(m); }
   };
 }
 function newPc(){
@@ -970,7 +978,7 @@ function relayMQ(url, id, h){
 }
 /* Vários servidores ao mesmo tempo; a primeira cópia da mensagem que chegar vale. */
 function relay(id, h){
-  var o = window.PEER_OPTS || {}, urls = o.mqtt || MQ_URLS, ts = [], st = [], seq = 0, seen = {}, nseen = 0, anyOpen = false, failed = 0;
+  var o = window.PEER_OPTS || {}, urls = o.mqtt || MQ_URLS, ts = [], st = [], seq = Date.now(), seen = {}, nseen = 0, anyOpen = false, failed = 0;
   var total = 1 + urls.length;
   function hh(i){
     return {
@@ -1001,20 +1009,29 @@ function chan(sendFn){
     send: function(x){ if (!sendFn(x)) throw new Error('sem conexão'); }, close: function(){} };
   return d;
 }
-function hostShort(rules, target, nick, tries){
+function hostShort(rules, target, nick, tries, forced, gid0){
   return new Promise(function(res, rej){
-    var code = shortCode(), done = false, guest = null, d = null;
+    var code = forced || shortCode(), done = false, guest = null, d = null; if (H) H.code = code;
     var r = relay('buraco-' + code, {
-      onopen: function(){ done = true; res(code); },
+      onopen: function(){
+        done = true; res(code);
+        if (forced && gid0) {   // retomada: o convidado pode ainda estar com a página aberta; religa o canal sem esperar o "hi"
+          guest = gid0; if (H) H.gid = gid0; r.send(guest, { k: 'ack' });
+          d = chan(function(x){ return r.send(guest, { k: 'd', d: x }); });
+          d.close = function(){ d.readyState = 'closed'; try { r.send(guest, { k: 'bye' }); } catch (e) {} };
+          wire(d); d.readyState = 'open'; d.onopen && d.onopen();
+        }
+      },
       onfail: function(){ if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Verifique a internet ou use o código longo.')); },
       onerror: function(t){
+        if (!done && t === 'ID-TAKEN' && forced && (tries || 0) < 10) { r.close(); setTimeout(function(){ hostShort(rules, target, nick, (tries || 0) + 1, forced, gid0).then(res, rej); }, 2500); return; }
         if (!done && t === 'ID-TAKEN' && (tries || 0) < 4) { r.close(); hostShort(rules, target, nick, (tries || 0) + 1).then(res, rej); return; }
         if (!done) rej(new Error('Não consegui falar com o serviço de código curto. Tente de novo.'));
       },
       onmsg: function(src, p){
         if (p.k === 'hi') {
           if (d && d.readyState === 'open' && src !== guest) return;
-          guest = src; r.send(src, { k: 'ack' });
+          guest = src; if (H) H.gid = src; r.send(src, { k: 'ack' });
           if (!d || d.readyState !== 'open') {
             d = chan(function(x){ return r.send(guest, { k: 'd', d: x }); });
             d.close = function(){ d.readyState = 'closed'; try { r.send(guest, { k: 'bye' }); } catch (e) {} };
@@ -1034,11 +1051,27 @@ window.P2P = {
     H.G.p[1] = 'g'; if (B.TM_OPTS.indexOf(+tm) >= 0) H.G.tm = +tm;
     return hostShort(rules, target, nick, 0);
   },
-  joinShort: function(code){
+  resumeInfo: function(){ var o = rload(); return o ? { role: o.role, code: o.code, mins: Math.round((Date.now() - o.t) / 60000) } : null; },
+  dropResume: rclear,
+  resumeHost: function(){
+    var o = rload(); if (!o || o.role !== 'host' || !o.G) return Promise.reject(new Error('Não há partida para retomar.'));
+    teardown(); role = 'host';
+    H = { G: o.G, names: o.names || ['Anfitrião', 'Convidado'], conn: false, code: o.code, gid: o.gid };
+    var G = H.G;
+    if (G.pz && G.pz.st === 'on') { try { H.G = B.pause(G, 0, 'resume'); G = H.G; } catch (e) { delete G.pz; } }
+    if (G.st === 'play' && G.dl) G.dl = Date.now() + B.tmOf(G);   // o tempo parado fora do ar não pune ninguém
+    pushAll();
+    return hostShort(G.rules || G.mode, G.target, '', 0, o.code, o.gid);
+  },
+  resumeGuest: function(){
+    var o = rload(); if (!o || o.role !== 'guest') return Promise.reject(new Error('Não há partida para retomar.'));
+    return window.P2P.joinShort(o.code, o.me);
+  },
+  joinShort: function(code, meId){
     teardown(); role = 'guest';
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     return new Promise(function(res, rej){
-      var done = false, me = 'g' + rid(7), host = 'buraco-' + code, d = null, ackT = null, tries = 0;
+      var done = false, me = meId || ('g' + rid(7)), host = 'buraco-' + code, d = null, ackT = null, tries = 0;
       function hi(){ r.send(host, { k: 'hi' }); }
       var r = relay(me, {
         onopen: function(){
@@ -1054,7 +1087,7 @@ window.P2P = {
             done = true; clearInterval(ackT);
             d = chan(function(x){ return r.send(host, { k: 'd', d: x }); });
             d.close = function(){ d.readyState = 'closed'; try { r.send(host, { k: 'bye' }); } catch (e) {} };
-            wire(d); d.readyState = 'open'; d.onopen && d.onopen(); res();
+            wire(d); d.readyState = 'open'; d.onopen && d.onopen(); rsave({ role: 'guest', code: code, me: me }); res();
           } else if (p.k === 'd' && d && d.onmessage) d.onmessage({ data: p.d });
           else if (p.k === 'bye' && d) { d.readyState = 'closed'; d.onclose && d.onclose(); }
         }
@@ -1088,7 +1121,7 @@ window.P2P = {
   send: function(m){
     if (role === 'host') return hostHandle(0, m);
     if (role === 'guest') {
-      if (m.t === 'leave') { try { if (ch && ch.readyState === 'open') ch.send(JSON.stringify(m)); } catch (e) {} teardown(); cb.msg({ t: 'left' }); return; }
+      if (m.t === 'leave') { rclear(); try { if (ch && ch.readyState === 'open') ch.send(JSON.stringify(m)); } catch (e) {} teardown(); cb.msg({ t: 'left' }); return; }
       if (!ch || ch.readyState !== 'open') throw new Error('sem conexão');
       ch.send(JSON.stringify(m));
     }
@@ -1992,6 +2025,9 @@ function lobbyHTML(){
 }
 
 /* ---------- Celular com celular (sem servidor) ---------- */
+var wl = null;
+function keepAwake(){ try { if (!wl && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function(l){ wl = l; l.addEventListener('release', function(){ wl = null; }); }, function(){}); } catch (e) {} }
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible' && P2P_MODE && G && G.st === 'play') keepAwake(); });
 function startP2P(){
   connected = true; ready = true; acct = null; left = null;
   window.P2P.setup({
@@ -2026,6 +2062,12 @@ function linkMenuHTML(){
     '<button class="btn pri" data-act="link-create">Criar partida por código</button>' +
     '<div class="rowin"><input id="lcode" class="field codein" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="CÓDIGO DA PARTIDA"><button class="btn" data-act="link-join">Entrar por código</button></div>';
 }
+function resumeHTML(){
+  var h = '', rs = window.P2P && window.P2P.resumeInfo ? window.P2P.resumeInfo() : null;
+
+  if (rs) h += '<div class="resume"><b>Partida em andamento</b><span>Você ' + (rs.role === "host" ? 'criou' : 'entrou n') + (rs.role === 'host' ? ' a mesa ' : 'a mesa ') + rs.code + ' · há ' + (rs.mins < 1 ? 'instantes' : rs.mins + ' min') + '. ' + (rs.role === 'host' ? 'O amigo precisa estar com o jogo aberto.' : 'O anfitrião precisa retomar também.') + '</span><div class="acts2"><button class="btn pri" data-act="p2p-resume"' + (p2p.busy ? ' disabled' : '') + '>' + (p2p.busy ? 'Retomando…' : 'Retomar partida') + '</button><button class="btn" data-act="p2p-drop">Descartar</button></div></div>';
+  return h;
+}
 function p2pLobbyHTML(){
   if (window.__SOLO) return '<div class="panel"><h2>Modo avião</h2><p>Funciona sem internet e sem rede. Jogue contra o robô, em dois neste aparelho, ou celular com celular por códigos.</p></div>' + setupHTML() + linkMenuHTML() + botHTML() + '<button class="btn" data-act="local">Dois jogadores neste aparelho</button><button class="btn" data-act="rules">Ver regras</button>';
   if (!window.P2P.supported) return '<div class="panel"><h2>Navegador sem suporte</h2><p>Este navegador não permite conexão direta entre celulares. Use o Chrome ou o Safari atualizados.</p></div>' + botHTML();
@@ -2052,7 +2094,7 @@ function p2pLobbyHTML(){
       '<p>Aguardando seu amigo entrar…</p><button class="btn" data-act="p2p-cancel">Cancelar mesa</button></div>';
   }
   var SH = !!window.Peer;
-  return botHTML() + '<div class="label sep">Jogar com um amigo (celular com celular)</div>' + setupHTML() + err + linkMenuHTML() +
+  return resumeHTML() + botHTML() + '<div class="label sep">Jogar com um amigo (celular com celular)</div>' + setupHTML() + err + linkMenuHTML() +
     (SH ? '<button class="btn pri" data-act="p2p-short-host"' + (p2p.busy ? ' disabled' : '') + '>' + (p2p.busy ? 'Preparando…' : 'Criar mesa com código curto (5 letras)') + '</button>' +
     '<div class="rowin"><input id="scode" class="field codein" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="CÓDIGO" value="' + esc(p2p.scode || '') + '"><button class="btn" data-act="p2p-short-join"' + (p2p.busy ? ' disabled' : '') + '>Entrar</button></div>' +
     '<div class="label sep">Sem internet? Código longo (mesmo Wi-Fi ou hotspot)</div>' : '<div class="label sep">Sem internet: mesmo Wi-Fi ou hotspot de um dos celulares</div>') +
@@ -2237,6 +2279,7 @@ function renderTable(){
   $('oppMelds').classList.add('cols'); $('myMelds').classList.add('cols'); balanceZones();
   fitMelds($('oppMelds')); fitMelds($('myMelds'));
   dealNow = false;
+  if (P2P_MODE && G && G.st === 'play') keepAwake();
   timerNotices();
   tick();
   if (newState) { animN = G.n; if (!newRound) flights(); }
@@ -2509,6 +2552,12 @@ document.addEventListener('click', function(ev){
     case 'p2p-host':
       p2p.busy = true; p2p.err = ''; render();
       window.P2P.host(cfgRules, cfgTarget, nick, cfgTime).then(function(code){ p2p = { step:'host', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
+    case 'p2p-resume': {
+      var ri = window.P2P.resumeInfo(); if (!ri) { render(); break; }
+      p2p.busy = true; p2p.err = ''; render();
+      (ri.role === 'host' ? window.P2P.resumeHost() : window.P2P.resumeGuest()).then(function(code){ p2p.busy = false; toast(ri.role === 'host' ? 'Mesa ' + ri.code + ' retomada. Aguardando o amigo…' : 'Reconectando…'); render(); }, function(e){ p2p.busy = false; p2p.err = e.message || 'Não consegui retomar.'; render(); }); break;
+    }
+    case 'p2p-drop': window.P2P.dropResume(); render(); break;
     case 'p2p-short-host':
       p2p.busy = true; p2p.err = ''; render();
       window.P2P.hostShort(cfgRules, cfgTarget, nick, cfgTime).then(function(code){ p2p = { step:'short', code:code, paste:'', err:'', busy:false }; render(); }, p2pFail); break;
