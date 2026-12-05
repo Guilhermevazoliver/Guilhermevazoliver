@@ -151,6 +151,7 @@ button.meld.tap{border-color:var(--brass);background:rgba(230,176,74,.14);box-sh
 .selpts{align-self:center;font:800 13px var(--body);color:#ffd36b;background:rgba(255,193,7,.14);border:1px solid rgba(255,193,7,.4);border-radius:999px;padding:4px 10px;white-space:nowrap}
 #bar .row{flex-wrap:wrap;justify-content:center}
 #hand .c.stg{box-shadow:0 0 0 2px #7bdcff,0 4px 10px rgba(0,0,0,.5);filter:brightness(.88)}
+.selpts.open{white-space:normal;border-radius:12px;line-height:1.3;font-size:12px;flex:1 1 100%;text-align:left}
 .selpts.okp{color:#9dffc4;background:rgba(80,224,138,.16);border-color:rgba(80,224,138,.5)}
 /* Mão em leque */
 #hand .c{transform:translateY(var(--dy,0px)) rotate(var(--rot,0deg));transform-origin:50% 130%}
@@ -1781,6 +1782,7 @@ function play(a){
     catch (e) { if (e.rule) toast(e.message); else throw e; }
   } else { a.id = randHex(6) + (G ? G.n : 0); send({ t:'act', a:a }); }
 }
+window.__STATE = function(){ return G; };   // leitura do estado para testes E2E (somente leitura)
 function stageIds(){ return stage.reduce(function(a, g){ return a.concat(g); }, []); }
 function openNeed(){ return !!G && G.st === 'play' && B.needOpen && B.needOpen(G, TMo(seat())); }
 function myTurn(){ return !!G && G.st === 'play' && G.turn === seat() && ov !== 'pass' && (local || connected); }
@@ -2216,6 +2218,33 @@ function statusHTML(turn){
   if (sel.size) return newText() + 'Baixe um jogo novo, toque em um jogo seu para encaixar, ou descarte.';
   return (newText() || '') + 'Selecione cartas para baixar ou descarte uma para passar a vez.';
 }
+/* Primeira descida vulnerável: jogos já juntados + seleção atual. A seleção pode ter VÁRIOS jogos de uma vez: divide em jogos válidos (cada um é validado
+   pela formação; o mínimo de 75 vale para o CONJUNTO). Só visual/uso: quem valida de verdade é o motor (ação 'open', tudo-ou-nada). */
+function partitionGames(ids, allowSet){
+  var n = ids.length; if (n < 3 || n > 16) return null;
+  var valid = [], m, i, c;
+  for (m = 1; m < (1 << n); m++) {
+    c = 0; for (i = 0; i < n; i++) if (m & (1 << i)) c++;
+    if (c >= 3 && c <= 14) { var g = []; for (i = 0; i < n; i++) if (m & (1 << i)) g.push(ids[i]); if (B.analyze(g, allowSet)) valid.push(m); }
+  }
+  var pc = function(x){ var k = 0; while (x) { k += x & 1; x >>= 1; } return k; };
+  valid.sort(function(a, b){ return pc(b) - pc(a); });   // prefere jogos maiores: 6 cartas seguidas viram 1 jogo, não 2
+  var memo = {};
+  function solve(rest){
+    if (!rest) return [];
+    if (memo[rest] !== undefined) return memo[rest];
+    var low = rest & -rest, r = null;
+    for (var k = 0; k < valid.length && !r; k++) { var v = valid[k]; if ((v & low) && (v & rest) === v) { var t = solve(rest & ~v); if (t) r = [v].concat(t); } }
+    return (memo[rest] = r);
+  }
+  var res = solve((1 << n) - 1); if (!res) return null;
+  return res.map(function(mm){ var g = []; for (var j = 0; j < n; j++) if (mm & (1 << j)) g.push(ids[j]); return g; });
+}
+function openDraft(){
+  var sg = stageIds(), cur = Array.from(sel).filter(function(c){ return sg.indexOf(c) < 0; }), parts = [], valid = true;
+  if (cur.length) { parts = cur.length >= 3 ? partitionGames(cur, B.rules(G).trinca) : null; if (!parts) { parts = []; valid = false; } }
+  return { cur: cur, parts: parts, valid: valid, games: stage.length + parts.length, tot: B.sum(sg) + B.sum(cur) };
+}
 function actsHTML(turn){
   var h = '<button class="btn sm" data-act="sort" id="btnSort">' + 'Mão: ' + SORTN[sortBy] + '</button>' + (link ? '<button class="btn sm" data-act="link-open">Códigos</button>' : '') + (!local && !link && G.st === 'play' && (!G.pz || G.pz.st === 'no') ? '<button class="btn sm" data-act="pz-ask">Pausa</button>' : '');
   if (!turn) return h;
@@ -2223,10 +2252,11 @@ function actsHTML(turn){
   if (G.phase === 'draw') return h + '<button class="btn pri" data-act="draw" id="btnDraw">Comprar</button><button class="btn" data-act="lixo" id="btnLixo"' + (G.lixo.length ? '' : ' disabled') + '>Pegar lixo' + (G.lixo.length ? ' (' + G.lixo.length + ')' : '') + '</button>';
   if (sel.size) h += '<span class="selpts" id="selPts" title="Soma das cartas selecionadas">' + B.sum(Array.from(sel)) + ' pts</span>';
   if (openNeed()) {
-    var stp = B.sum(stageIds()), tot = stp + B.sum(Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; })), okTot = tot >= B.OPEN_PTS;
-    return h + '<span class="selpts' + (okTot ? ' okp' : '') + '" id="openPts" title="Primeira descida: equipe vulnerável">Descida ' + stp + '/' + B.OPEN_PTS + (sel.size ? ' (+' + (tot - stp) + ')' : '') + '</span>' +
-      '<button class="btn" data-act="stage-add" id="btnStage"' + (sel.size >= 3 ? '' : ' disabled') + '>Juntar</button>' +
-      '<button class="btn pri" data-act="stage-go" id="btnOpen"' + (tot >= B.OPEN_PTS && (stage.length || sel.size >= 3) ? '' : ' disabled') + '>Baixar</button>' +
+    var od = openDraft(), stp = B.sum(stageIds()), tot = od.tot, rem = Math.max(0, B.OPEN_PTS - tot), okTot = tot >= B.OPEN_PTS && od.valid && od.games > 0;
+    var st = !od.valid ? 'há cartas que não formam jogo' : tot >= B.OPEN_PTS ? 'baixada liberada' : od.games ? 'baixada bloqueada' : 'selecione os jogos';
+    return h + '<span class="selpts open' + (okTot ? ' okp' : '') + '" id="openPts" title="Primeira descida: equipe vulnerável">VULNERADO · mínimo ' + B.OPEN_PTS + ' pts<br>Jogos ' + od.games + ' · ' + tot + '/' + B.OPEN_PTS + ' · faltam ' + rem + ' · ' + st + '</span>' +
+      '<button class="btn" data-act="stage-add" id="btnStage"' + (od.cur.length >= 3 ? '' : ' disabled') + '>Juntar</button>' +
+      '<button class="btn pri" data-act="stage-go" id="btnOpen"' + (okTot ? '' : ' disabled') + '>Baixar</button>' +
       (stage.length ? '<button class="btn sm" data-act="stage-clear">Limpar</button>' : '') + '<button class="btn" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
   }
   return h + '<button class="btn" data-act="meld" id="btnMeld"' + (sel.size >= 3 ? '' : ' disabled') + '>Baixar</button><button class="btn pri" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
@@ -2640,11 +2670,12 @@ document.addEventListener('click', function(ev){
     case 'pick-new': if (pick && pick.neu) { var pp = pick; pick = null; play({ t:'lixo', ids:pp.ids }); } break;
     case 'pick-cancel': pick = null; render(); break;
     case 'meld': play({ t:'meld', ids:[...sel] }); break;
-    case 'stage-add': if (sel.size >= 3) { stage.push(Array.from(sel)); sel.clear(); } render(); break;
+    case 'stage-add': { var d1 = openDraft(); if (!d1.cur.length) break; if (!d1.valid || !d1.parts.length) { toast('Essas cartas não formam jogo válido.'); break; } d1.parts.forEach(function(g){ stage.push(g); }); sel.clear(); render(); break; }
     case 'stage-clear': stage = []; render(); break;
-    case 'stage-go': {   // baixa o que já foi juntado + a seleção atual (se tiver 3+ cartas)
-      var gs = stage.map(function(g){ return g.slice(); }), cur = Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; });
-      if (cur.length >= 3) gs.push(cur); else if (cur.length) return toast('Selecione 3 ou mais cartas para o jogo, ou desmarque as sobras.');
+    case 'stage-go': {   // baixa tudo de uma vez: jogos já juntados + jogos da seleção atual
+      var d2 = openDraft(); if (!d2.valid) return toast('Há cartas selecionadas que não formam jogo válido.');
+      var gs = stage.map(function(g){ return g.slice(); }).concat(d2.parts);
+      if (!gs.length) return;
       play({ t:'open', gs: gs }); break;
     }
     case 'discard': play({ t:'discard', ids:[...sel] }); break;
