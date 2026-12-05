@@ -2223,10 +2223,10 @@ function actsHTML(turn){
   if (G.phase === 'draw') return h + '<button class="btn pri" data-act="draw" id="btnDraw">Comprar</button><button class="btn" data-act="lixo" id="btnLixo"' + (G.lixo.length ? '' : ' disabled') + '>Pegar lixo' + (G.lixo.length ? ' (' + G.lixo.length + ')' : '') + '</button>';
   if (sel.size) h += '<span class="selpts" id="selPts" title="Soma das cartas selecionadas">' + B.sum(Array.from(sel)) + ' pts</span>';
   if (openNeed()) {
-    var stp = B.sum(stageIds()), tot = stp + B.sum(Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; }));
-    return h + '<span class="selpts' + (stp >= B.OPEN_PTS ? ' okp' : '') + '" id="openPts" title="Primeira descida: equipe vulnerável">Descida ' + stp + '/' + B.OPEN_PTS + (sel.size ? ' (+' + (tot - stp) + ')' : '') + '</span>' +
+    var stp = B.sum(stageIds()), tot = stp + B.sum(Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; })), okTot = tot >= B.OPEN_PTS;
+    return h + '<span class="selpts' + (okTot ? ' okp' : '') + '" id="openPts" title="Primeira descida: equipe vulnerável">Descida ' + stp + '/' + B.OPEN_PTS + (sel.size ? ' (+' + (tot - stp) + ')' : '') + '</span>' +
       '<button class="btn" data-act="stage-add" id="btnStage"' + (sel.size >= 3 ? '' : ' disabled') + '>Juntar</button>' +
-      '<button class="btn pri" data-act="stage-go" id="btnOpen"' + (stp >= B.OPEN_PTS ? '' : ' disabled') + '>Confirmar</button>' +
+      '<button class="btn pri" data-act="stage-go" id="btnOpen"' + (tot >= B.OPEN_PTS && (stage.length || sel.size >= 3) ? '' : ' disabled') + '>Baixar</button>' +
       (stage.length ? '<button class="btn sm" data-act="stage-clear">Limpar</button>' : '') + '<button class="btn" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
   }
   return h + '<button class="btn" data-act="meld" id="btnMeld"' + (sel.size >= 3 ? '' : ' disabled') + '>Baixar</button><button class="btn pri" data-act="discard" id="btnDiscard"' + (sel.size === 1 ? '' : ' disabled') + '>Descartar</button>';
@@ -2642,7 +2642,11 @@ document.addEventListener('click', function(ev){
     case 'meld': play({ t:'meld', ids:[...sel] }); break;
     case 'stage-add': if (sel.size >= 3) { stage.push(Array.from(sel)); sel.clear(); } render(); break;
     case 'stage-clear': stage = []; render(); break;
-    case 'stage-go': play({ t:'open', gs: stage.map(function(g){ return g.slice(); }) }); break;
+    case 'stage-go': {   // baixa o que já foi juntado + a seleção atual (se tiver 3+ cartas)
+      var gs = stage.map(function(g){ return g.slice(); }), cur = Array.from(sel).filter(function(c){ return stageIds().indexOf(c) < 0; });
+      if (cur.length >= 3) gs.push(cur); else if (cur.length) return toast('Selecione 3 ou mais cartas para o jogo, ou desmarque as sobras.');
+      play({ t:'open', gs: gs }); break;
+    }
     case 'discard': play({ t:'discard', ids:[...sel] }); break;
     case 'gate-login': gateMode = 'login'; gateReason = 'Entre para jogar sem limite de partidas.'; gateErr = ''; blockedAction = null; ov = 'gate'; forceSheet = true; render(); break;
     case 'logout': send({ t:'logout', sess:sess }); sess = ''; sdel('buraco-sess'); break;
@@ -2655,8 +2659,6 @@ try { sizeCards(); render(); connect(); } catch (e) { var lb0 = document.getElem
 })();
 
 </script>
-<script>
-if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').then(function () { var b = document.createElement('div'); b.textContent = 'Pronto para jogar sem internet'; b.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99990;background:#e8c46a;color:#1a1a1a;font:600 12px sans-serif;padding:5px 9px;border-radius:8px'; document.body.appendChild(b); setTimeout(function () { b.remove(); }, 4000); }, function () {}); }); }
-</script>
+<script>if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').then(function () { var b = document.createElement('div'); b.textContent = 'Pronto para jogar sem internet'; b.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99990;background:#e8c46a;color:#1a1a1a;font:600 12px sans-serif;padding:5px 9px;border-radius:8px'; document.body.appendChild(b); setTimeout(function () { b.remove(); }, 4000); }, function () {}); }); }</script>
 </body>
 </html>
